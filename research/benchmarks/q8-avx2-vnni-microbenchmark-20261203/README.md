@@ -70,7 +70,7 @@ Mejora de cada pareja emparejada (15 pares por celda):
 | 352 | Q8 v1 FP32 | +6,13% | −1,37% | +12,87% | 12/15 |
 | 352 | Q8 v2 FP16 | +8,79% | +3,64% | +16,79% | 15/15 |
 
-**Resumen:** VNNI ganó 102/120 parejas (85%). La mediana de las ocho mejoras medianas emparejadas por celda es +8,04%. Esta última cifra resume las celdas por igual; no es una mediana global de las 120 observaciones individuales.
+**Resumen:** VNNI ganó 102/120 parejas (85%). La mediana de las ocho mejoras medianas emparejadas por celda es +8,48%. Esta última cifra resume las celdas por igual; no es una mediana global de las 120 observaciones individuales.
 
 ### Interpretación y límites
 
