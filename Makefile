@@ -156,7 +156,7 @@ TRAIN_OBJS := \
 	$(TRAIN_BUILD)/tui.o \
 	$(TRAIN_BUILD)/main.o
 
-.PHONY: all inference test-math test-avx-vnni test-q4 check os os-qwen35 os-check os-iso os-iso-dual os-run isa-check train train-check check-all export-check pretok-check clean
+.PHONY: all inference test-math test-avx-vnni test-q4 bench-q8-kernel-build check os os-qwen35 os-check os-iso os-iso-dual os-run isa-check train train-check check-all export-check pretok-check clean
 
 all: inference $(TEST) os train
 
@@ -166,6 +166,9 @@ inference: $(TARGET)
 test-math: $(TEST)
 
 # Exercise exact two-block K and all possible Q8_0 residual sizes (0/32/64/96).
+bench-q8-kernel-build:
+	python3 scripts/bench_q8_kernel.py --build-only --out build/q8-kernel-microbench
+
 test-avx-vnni:
 	@set -e; for k in 256 288 320 352; do \
 		echo "===== AVX2/VNNI differential test: K=$$k ====="; \
