@@ -13,14 +13,17 @@ La mejora end-to-end observada en Qwen3-8B (+18,4% prefill, +1,6% decode) no per
 
 ## Diseño del harness
 
-Crear un ejecutable Linux pequeño, ensamblado con NASM y enlazado con las rutinas compartidas actuales:
+Crear un ejecutable Linux pequeño, ensamblado con NASM y enlazado con las rutinas compartidas actuales. La inspección del ABI en `shared/matmul.asm` confirma que se puede llamar directamente a la función pública `matmul_q8_0_range` con la convención System V:
+
+`matmul_q8_0_range(W, x, out, K, r0, r1)` en `rdi, rsi, rdx, rcx, r8, r9`. En `FAST_Q8=1`, la rutina usa los buffers globales `q8_xq`/`q8_xs` preparados por `quantize_x_q8_0`; el parámetro `x` no participa en el row-dot después de cuantizar. El harness debe cuantizar una sola vez antes del cronómetro y repetir la llamada con los mismos pesos y activaciones.
 
 - Inicializar el dispatch con `matmul_init_cpu_features`; en el binario VNNI exigir detección positiva y abortar si no está disponible.
 - Preparar una activación Q8_0 y matrices de pesos Q8_0 sintéticas, alineadas y residentes en RAM.
 - Invocar el row-dot/matmul Q8_0 real, no una reimplementación del algoritmo en C/Python.
-- Usar las dos representaciones admitidas: Q8 v1 (escala FP32) y Q8 v2 (escala FP16).
+- Usar las dos representaciones admitidas: Q8 v1 (escala FP32) y Q8 v2 (escala FP16), cambiando `matmul_set_fp16(0/1)` fuera de la región cronometrada.
+- Fijar `matmul_set_wq4(0)` fuera del cronómetro para asegurar que la ruta medida es Q8 y no el dispatch Q4.
 - Mantener la salida observable mediante checksum para impedir que el trabajo sea eliminado o quede sin verificar.
-- Medir con `clock_gettime(CLOCK_MONOTONIC_RAW)` desde el harness; no incluir inicialización, cuantización de entrada ni generación de datos en la región cronometrada.
+- Medir con `clock_gettime(CLOCK_MONOTONIC_RAW)` desde el harness; no incluir inicialización, `matmul_set_fp16`, `matmul_set_wq4`, cuantización de entrada ni generación de datos en la región cronometrada. La medición incluye el wrapper público, el dispatch por fila y el row-dot real; etiquetar el resultado como throughput de `matmul_q8_0_range`, no como latencia de una instrucción individual.
 - Separar warm-up y mediciones; informar iteraciones, duración total, ns/row-dot, row-dots/s y bytes lógicos procesados/s.
 - Ejecutar AVX2-only (`AVX_VNNI=0`) y dispatch VNNI (`AVX_VNNI=1`, guard `REQUIRE_AVX_VNNI=1`) como binarios independientes.
 
@@ -57,7 +60,7 @@ La primera pasada debe limitarse a K=256/288/320/352 y filas=8 para reutilizar l
 
 ## Estado y límites
 
-Este commit registra el protocolo y la matriz. **No contiene todavía un harness ejecutable ni resultados de microbenchmark.** La interfaz exacta de llamada debe confirmarse contra la implementación actual de `matmul_q8_0_range` antes de codificar el runner, para evitar medir wrappers o trabajo auxiliar como si fuera el kernel aislado.
+Este commit registra el protocolo y la matriz. **No contiene todavía un harness ejecutable ni resultados de microbenchmark.** La interfaz pública de `matmul_q8_0_range` ya se ha confirmado en el código base; el siguiente cambio implementará el runner NASM y sus generadores/verificadores Python. La medición representa la ruta real de matmul Q8 (wrapper + row-dot), con preparación de datos fuera del cronómetro; no pretende aislar VPDPBUSD de sus cargas, escalas, reducciones y overhead de llamada.
 
 ## Relación con PR #99
 
