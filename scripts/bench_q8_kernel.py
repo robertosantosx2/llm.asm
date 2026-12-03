@@ -2,7 +2,7 @@
 """Build and run paired AVX2/AVX-VNNI Q8_0 kernel microbenchmarks."""
 import argparse, csv, os, pathlib, random, subprocess, sys
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+ROOT = pathlib.Path(__file__).resolve().parents[1]
 BENCH = ROOT / "research/benchmarks/q8-avx2-vnni-microbenchmark-20261203/bench_q8.c"
 
 def run(cmd):
@@ -32,12 +32,16 @@ def main():
     ap.add_argument("--iterations", type=int, default=2000)
     ap.add_argument("--seed", type=int, default=20261203)
     ap.add_argument("--cpus", help="comma-separated CPU IDs; pins each child to this set")
+    ap.add_argument("--build-only", action="store_true", help="compile both variants without running the benchmark")
     a=ap.parse_args()
     ks=[int(x) for x in a.ks.split(",")]
     if any(k<256 or k>16384 or k%32 for k in ks): ap.error("K must be 256..16384 and divisible by 32")
     if a.rows<1 or a.rows>512 or a.samples<1 or a.iterations<1: ap.error("invalid rows/samples/iterations")
     out=pathlib.Path(a.out); out.mkdir(parents=True,exist_ok=True)
     bins=build(out/"bin")
+    if a.build_only:
+        print("Built AVX2 and AVX-VNNI benchmark binaries in " + str(out / "bin"))
+        return
     affinity=None
     if a.cpus:
         affinity={int(x) for x in a.cpus.split(",")}
