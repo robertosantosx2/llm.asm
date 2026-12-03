@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build and run paired AVX2/AVX-VNNI Q8_0 kernel microbenchmarks."""
-import argparse, csv, os, pathlib, random, subprocess, sys
+import argparse, csv, hashlib, json, os, pathlib, platform, random, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BENCH = ROOT / "research/benchmarks/q8-avx2-vnni-microbenchmark-20261203/bench_q8.c"
@@ -48,6 +48,7 @@ def main():
         if not affinity: ap.error("--cpus cannot be empty")
     rng=random.Random(a.seed)
     csv_path=out/"samples.csv"
+    all_rows=[]
     with csv_path.open("w",newline="") as f:
         writer=None
         for k in ks:
@@ -64,9 +65,39 @@ def main():
                         row["pair_sample"]=sample
                         if writer is None:
                             fields=list(row.keys()); writer=csv.DictWriter(f,fieldnames=fields); writer.writeheader()
-                        writer.writerow(row)
+                        writer.writerow(row); all_rows.append(row)
                     if p.stderr: print(p.stderr,file=sys.stderr,end="")
+    paired={}
+    for row in all_rows:
+        paired[(row["K"],row["format"],str(row["pair_sample"]),row["variant"])]=float(row["checksum"])
+    for k in ks:
+        for fmt in ("q8_v1_fp32","q8_v2_fp16"):
+            for sample in range(a.samples):
+                x=paired[(str(k),fmt,str(sample),"avx2")]
+                y=paired[(str(k),fmt,str(sample),"avx_vnni")]
+                if abs(x-y)>1e-5:
+                    raise SystemExit(f"checksum mismatch K={k} format={fmt} pair={sample}: {x} vs {y}")
+    commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()
+    def sha(path):
+        h=hashlib.sha256()
+        with path.open("rb") as stream:
+            for chunk in iter(lambda:stream.read(1<<20),b""): h.update(chunk)
+        return h.hexdigest()
+    cpu_flags=""
+    try:
+        for line in pathlib.Path("/proc/cpuinfo").read_text().splitlines():
+            if line.startswith("flags"):
+                cpu_flags=line.split(":",1)[1].strip(); break
+    except OSError: pass
+    metadata={"commit":commit,"platform":platform.platform(),"machine":platform.machine(),
+              "cpu_flags":cpu_flags,"binary_sha256":{k:sha(v) for k,v in bins.items()},
+              "K":ks,"rows":a.rows,"warmups":a.warmups,"paired_samples":a.samples,
+              "iterations":a.iterations,"seed":a.seed,"cpus":sorted(affinity) if affinity else "inherited",
+              "timer":"CLOCK_MONOTONIC_RAW","checksum_tolerance":1e-5}
+    meta_path=out/"metadata.json"
+    meta_path.write_text(json.dumps(metadata,indent=2)+"\n")
     print(f"CSV: {csv_path}")
-    print(f"Commit: {subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()}")
-    print(f"Parameters: K={ks}; rows={a.rows}; warmups={a.warmups}; paired_samples={a.samples}; iterations={a.iterations}; seed={a.seed}; cpus={sorted(affinity) if affinity else 'inherited'}")
+    print(f"Metadata: {meta_path}")
+    print(f"Commit: {commit}")
+    print(f"Paired checksum verification: PASS ({len(ks)*2*a.samples} cells)")
 if __name__=="__main__": main()
