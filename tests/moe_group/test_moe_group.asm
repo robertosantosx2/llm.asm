@@ -13,26 +13,27 @@
 %define MG_SLOTS_CAP         72
 %define MG_STATUS            80
 
+%define MG_ERR_DIMENSION     2
+%define MG_ERR_OVERFLOW      3
+%define MG_ERR_CAPACITY      4
 %define MG_ERR_EXPERT_ID     6
 
 section .text
 global _start
 extern moe_group_build
 _start:
+    ; Baseline: deterministic stable scatter.
     lea     rdi, [rel desc]
     call    moe_group_build
     test    eax, eax
     jnz     .fail
 
-    ; counts = [2,1,3]
     cmp     qword [rel counts + 0], 2
     jne     .fail
     cmp     qword [rel counts + 8], 1
     jne     .fail
     cmp     qword [rel counts + 16], 3
     jne     .fail
-
-    ; offsets = [0,2,3,6]
     cmp     qword [rel offsets + 0], 0
     jne     .fail
     cmp     qword [rel offsets + 8], 2
@@ -41,8 +42,6 @@ _start:
     jne     .fail
     cmp     qword [rel offsets + 24], 6
     jne     .fail
-
-    ; Stable token-major scatter for routes [2,0,2,1,0,2].
     ; Expert 0 -> [1,4], expert 1 -> [3], expert 2 -> [0,2,5].
     cmp     qword [rel slots + 0], 1
     jne     .fail
@@ -57,7 +56,105 @@ _start:
     cmp     qword [rel slots + 40], 5
     jne     .fail
 
-    ; Invalid ID must fail before modifying any output buffer.
+    ; Duplicate expert IDs in one token remain distinct flattened slots.
+    mov     qword [rel desc + MG_T], 1
+    mov     qword [rel desc + MG_K], 2
+    mov     dword [rel routes], 1
+    mov     dword [rel routes + 4], 1
+    lea     rdi, [rel desc]
+    call    moe_group_build
+    test    eax, eax
+    jnz     .fail
+    cmp     qword [rel counts + 0], 0
+    jne     .fail
+    cmp     qword [rel counts + 8], 2
+    jne     .fail
+    cmp     qword [rel counts + 16], 0
+    jne     .fail
+    cmp     qword [rel offsets + 0], 0
+    jne     .fail
+    cmp     qword [rel offsets + 8], 0
+    jne     .fail
+    cmp     qword [rel offsets + 16], 2
+    jne     .fail
+    cmp     qword [rel offsets + 24], 2
+    jne     .fail
+    cmp     qword [rel slots + 0], 0
+    jne     .fail
+    cmp     qword [rel slots + 8], 1
+    jne     .fail
+
+    ; T=0 accepts null route/slot pointers and emits empty CSR.
+    mov     qword [rel desc + MG_T], 0
+    mov     qword [rel desc + MG_ROUTE_IDS], 0
+    mov     qword [rel desc + MG_TOKEN_SLOTS], 0
+    lea     rdi, [rel desc]
+    call    moe_group_build
+    test    eax, eax
+    jnz     .fail
+    cmp     qword [rel counts + 0], 0
+    jne     .fail
+    cmp     qword [rel counts + 8], 0
+    jne     .fail
+    cmp     qword [rel counts + 16], 0
+    jne     .fail
+    cmp     qword [rel offsets + 0], 0
+    jne     .fail
+    cmp     qword [rel offsets + 8], 0
+    jne     .fail
+    cmp     qword [rel offsets + 16], 0
+    jne     .fail
+    cmp     qword [rel offsets + 24], 0
+    jne     .fail
+
+    ; Insufficient capacity fails before touching any output buffer.
+    mov     qword [rel desc + MG_T], 3
+    mov     qword [rel desc + MG_ROUTE_IDS], routes
+    mov     qword [rel desc + MG_TOKEN_SLOTS], slots
+    mov     qword [rel desc + MG_COUNTS_CAP], 2
+    mov     qword [rel counts], 0x11111111
+    mov     qword [rel offsets], 0x22222222
+    mov     qword [rel slots], 0x33333333
+    lea     rdi, [rel desc]
+    call    moe_group_build
+    cmp     eax, MG_ERR_CAPACITY
+    jne     .fail
+    cmp     qword [rel counts], 0x11111111
+    jne     .fail
+    cmp     qword [rel offsets], 0x22222222
+    jne     .fail
+    cmp     qword [rel slots], 0x33333333
+    jne     .fail
+    mov     qword [rel desc + MG_COUNTS_CAP], 3
+
+    ; T*K overflow is rejected before buffers are accessed.
+    mov     qword [rel desc + MG_T], 0xffffffffffffffff
+    mov     qword [rel desc + MG_K], 2
+    lea     rdi, [rel desc]
+    call    moe_group_build
+    cmp     eax, MG_ERR_OVERFLOW
+    jne     .fail
+
+    ; E+1 overflow is independently rejected.
+    mov     qword [rel desc + MG_T], 0
+    mov     qword [rel desc + MG_K], 1
+    mov     qword [rel desc + MG_E], 0xffffffffffffffff
+    lea     rdi, [rel desc]
+    call    moe_group_build
+    cmp     eax, MG_ERR_OVERFLOW
+    jne     .fail
+
+    ; K=0 is an invalid dimension.
+    mov     qword [rel desc + MG_E], 3
+    mov     qword [rel desc + MG_K], 0
+    lea     rdi, [rel desc]
+    call    moe_group_build
+    cmp     eax, MG_ERR_DIMENSION
+    jne     .fail
+
+    ; Invalid expert ID must fail before modifying any output buffer.
+    mov     qword [rel desc + MG_T], 3
+    mov     qword [rel desc + MG_K], 2
     mov     dword [rel routes], 3
     mov     qword [rel counts], 0x11111111
     mov     qword [rel offsets], 0x22222222
