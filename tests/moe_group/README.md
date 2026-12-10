@@ -56,4 +56,4 @@ Output for expert e is the half-open range `token_slots[expert_offsets[e] .. exp
 
 ## Scope and limitations
 
-M1 proves the CSR grouping contract only. It does not implement expert residency, RAM/SSD/VRAM placement, pin/refcounts, eviction, loader integration, threading, or inference execution. The standalone NASM test covers a deterministic routing fixture and fail-before-output-mutation behavior for invalid IDs. Additional boundary/overflow/capacity fixtures and actual NASM execution are still required before treating M1 as validated.
+M1 proves the CSR grouping contract only. It does not implement expert residency, RAM/SSD/VRAM placement, pin/refcounts, eviction, loader integration, threading, or inference execution. The standalone NASM test covers stable grouping, duplicate IDs within one token, T=0 with null route/slot pointers, capacity rejection without output mutation, T*K and E+1 overflow, invalid K, and invalid expert IDs without output mutation. CI execution validates this test on its Linux x86-64 runner; it is not MSI hardware validation.
