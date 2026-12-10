@@ -167,13 +167,13 @@ Fork features worth measuring, not assuming:
 
 The MSI RTX 3050 Laptop is also `sm_86`, but has 20 SM and only 4 GiB VRAM. The fork's headline throughput is measured on 24 GiB RTX 3090 cards; its 8–12 GiB low-VRAM examples are still larger than this MSI. Do not copy the 3090 configuration or assume that a 213 MiB selector pack represents the drafter's entire VRAM cost. The fork README requires CUDA 12.8+ and a q4_lite build; the MSI Toolkit 13.4.92 satisfies the stated toolkit floor, but build and runtime compatibility must still be verified.
 
-Do not load the optional control vector or vision projector in the performance comparison. They change behavior or workload and are not needed to measure expert residency. Do not call `--spec 2` “DFlash 2”: the old run accepted no speculative drafts, and the new arm must prove from logs that DFlash 2 actually loaded.
+Do not load the optional control vector or vision projector in the performance comparison. They change behavior or workload and are not needed to measure expert residency. Do not call `--spec 2` “DFlash 2”: in the original run it produced zero accepted drafts. The pinned source's generic `generate.cpp` documents `--spec` as the MTP verify window and documents `--draft dflash2` as an opt-in CUDA/HIP drafter for Qwen3.8-Flash-Next; the fork README separately advertises DFlash 2 with Qwen4. This discrepancy is an explicit compatibility gate: do not assume the Qwen3.8 path or its CLI options work with this Qwen4 pack. Verify the Qwen4-specific route and startup diagnostics before proposing any DFlash2 run.
 
 ## 5. Controlled follow-up experiment on the MSI
 
 ### 5.1 Objective
 
-Determine whether the fork's native IQ3_XXS kernels and residency/prefill changes improve Qwen4-35B-A3B on the same 4 GiB RTX 3050, without sacrificing response correctness, clean stop behavior, or memory safety. Then determine whether DFlash 2 provides a measurable incremental benefit within the remaining VRAM budget.
+Determine whether the fork's native IQ3_XXS kernels and residency/prefill changes improve Qwen4-35B-A3B on the same 4 GiB RTX 3050, without sacrificing response correctness, clean stop behavior, or memory safety. DFlash2 is not part of the initial experiment: it remains a separate, conditional feasibility investigation until the pinned source proves a Qwen4-compatible drafter route.
 
 ### 5.2 Freeze inputs
 
@@ -192,13 +192,13 @@ Before each arm, record SHA-256 for all inputs and the engine binary. Save the e
 |---|---|---|---|
 | A | Original Strata commit `6328e2f1...` | Existing `--spec 2` behavior | Reproducible reference |
 | B | Fork `ead3842d...` | DFlash 2 disabled | Isolate kernel, prefill, and cache changes |
-| C | Same fork pin | DFlash 2 explicitly enabled | Measure the incremental drafter effect; run only after the VRAM gate |
+| C (conditional, not scheduled) | Same fork pin | Only a Qwen4-validated DFlash2 route | Do not run unless source/config inspection proves that this exact Qwen4 pack is supported and the CLI exposes the corresponding route |
 
-Keep the optional control vector and vision path disabled in all three arms. Keep model quantization, PLE, profile, prompt, context, output cap, and CPU settings unchanged. For arm B, first verify that the fork accepts the original direct-run arguments; do not silently substitute a different server config. For arm C, use only the DFlash 2 option/config documented by the pinned fork and retain the startup log proving the drafter was loaded. If the exact option or fallback behavior is unclear, stop and inspect the pinned source rather than guessing a flag.
+Keep the optional control vector and vision path disabled in A/B. Keep model quantization, PLE, profile, prompt, context, output cap, and CPU settings unchanged. For arm B, first verify that the fork accepts the original direct-run arguments; do not silently substitute a different server config. Arm C is blocked until a Qwen4-specific source/config path is identified and its selector/pack format, draft model compatibility, and fallback semantics are verified. The current generic CLI comments are not sufficient evidence for Qwen4 DFlash2 support; do not guess a flag.
 
 ### 5.4 Build and compatibility gate
 
-The fork README's q4_lite build recipe is the starting point:
+The pinned fork's README build recipe was checked directly at `ead3842d...`; the command below matches its documented `engine` source directory, `strata` target, CUDA architecture, q4_lite geometry, and 64-row window setting. The engine CMake project reports version `0.1.75.2` (this is not the desktop app/runtime release version).
 
 ```bash
 git clone https://github.com/alesha-pro/Strata.git ~/Strata-fork
@@ -220,8 +220,8 @@ This is a proposed build, not a claim that it has already passed. Record CMake's
 2. Use the original 49-token prompt at context 512 and a fixed 256-token prompt at context 512. Preserve tokenized prompt files and their SHA-256.
 3. Run five paired measurements per prompt, alternating order (A-B, B-A, A-B, B-A, A-B) to reduce thermal/order bias. Use the same 320-token output cap and greedy settings.
 4. Repeat the best pair once after a cool-down if thermal throttling or background load is detected.
-5. Only after A/B completes, check free VRAM after model/cache placement. Arm C is allowed only if at least 512 MiB remains available before drafter allocation and the engine's configured reserve is respected. If not, mark DFlash 2 **not feasible on this 4 GiB device**; do not lower safety reserves just to force a run.
-6. For DFlash 2, record proposed tokens, accepted tokens, acceptance rate, verify rounds, fallback events, and actual drafter memory. A loaded pack alone is not evidence of useful speculative acceleration.
+5. Only after A/B completes, check free VRAM after model/cache placement. A future arm C is allowed only if (i) the pinned source/config proves this exact Qwen4 model and pack are supported, (ii) at least 512 MiB remains before drafter allocation, and (iii) the engine's configured reserve is respected. If any condition fails, mark DFlash2 **unsupported or not feasible for this experiment**; do not lower safety reserves just to force a run.
+6. If a valid DFlash2 arm is later authorized, record proposed tokens, accepted tokens, acceptance rate, verify rounds, fallback events, and actual drafter memory. A loaded pack alone is not evidence of useful speculative acceleration.
 
 Estimated MSI time: build 10–30 minutes depending on compiler/cache; warm-up plus A/B campaign about 15–30 minutes; optional DFlash 2 arm another 10–20 minutes. Check the build log after 10 minutes and the experiment state/log after each five-pair block. These are planning estimates, not measured durations.
 
@@ -249,7 +249,7 @@ Report median and interquartile range across the five paired runs, not the best 
 - **Parity:** deterministic greedy output remains semantically equivalent on the fixed prompt; record token-level differences rather than silently accepting them.
 - **Termination:** generation stops at the expected turn-end token; no text after `<|im_end|>`.
 - **Performance:** compare paired medians and dispersion. Claim a speedup only if the paired difference is positive and the confidence interval excludes zero.
-- **DFlash 2:** drafter is confirmed active, accepted-token statistics are non-zero, and end-to-end decode improves without correctness or memory regressions. Otherwise retain it as unsupported/unhelpful on this device.
+- **DFlash 2 (conditional follow-up only):** first prove Qwen4 model/pack compatibility from the pinned implementation; only then require the drafter to be confirmed active, accepted-token statistics to be non-zero, and end-to-end decode to improve without correctness or memory regressions. If compatibility cannot be established, report it as unverified and do not run it.
 
 ## 6. Follow-up boundary for llm.asm
 
