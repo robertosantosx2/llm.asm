@@ -10,7 +10,7 @@ From this directory:
 make test
 ```
 
-Requires NASM, GNU-compatible `ld`, and Linux x86-64. The test binary uses the Linux exit syscall directly; there is no libc or C implementation.
+Requires NASM, GNU-compatible `ld`, and Linux x86-64. The repository pull-request CI invokes this target in its build job. The test binary uses the Linux exit syscall directly; there is no libc or C implementation.
 
 ## ABI
 
