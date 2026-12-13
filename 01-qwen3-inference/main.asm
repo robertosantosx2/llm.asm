@@ -37,6 +37,14 @@ extern transformer_forward
 section .text
 
 global _start
+global g_chat_pos
+global opt_max_tok
+global opt_rng
+global opt_temp
+global opt_topp
+global opt_think
+global opt_raw
+global opt_chat
 
 _start:
     ; Linux x86-64 initial stack: [rsp] = argc, [rsp+8] = argv[0], ...
