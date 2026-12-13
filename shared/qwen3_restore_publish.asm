@@ -175,6 +175,13 @@ qwen3_publish_restore:
     mov     eax, [r12 + 172]
     cmp     rax, [rbx + CTX_MAX_SEQ]
     jne     .publish_stale
+    mov     eax, [r12 + 164]
+    mov     ecx, [r12 + 168]
+    mul     rcx
+    test    rdx, rdx
+    jnz     .publish_overflow
+    cmp     rax, [rbx + CTX_KV_DIM]
+    jne     .publish_stale
 
     ; chat_pos, generation options and resumable-chat flags.
     mov     eax, [r12 + 176]
