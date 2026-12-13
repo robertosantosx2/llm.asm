@@ -124,7 +124,7 @@ qwen3_ensure_runtime_identity:
 ; Canonical descriptor:
 ;   domain[39] = "llm.asm/flashkv/qwen3-fastq8-layout/v1\\0"
 ;   model_digest[32]
-;   LE32(adapter_schema=1, kv_layout_id=1, element_type=1, endian=1,
+;   LE32(adapter_schema=1, kv_layout_id=1, kv_element_type=1, endian=1,
 ;        n_layers, n_kv_heads, head_dim, max_seq)
 ; SHA-256 of the exact 103-byte descriptor is the manifest fingerprint.
 ; ----------------------------------------------------------------------------
@@ -167,7 +167,7 @@ qwen3_ensure_model_layout_fingerprint:
 
     mov     dword [rsp + 71], 1         ; adapter_schema = Qwen3 FAST_Q8=1 v1
     mov     dword [rsp + 75], 1         ; kv_layout_id = head-major v1
-    mov     dword [rsp + 79], 1         ; raw FP32
+    mov     dword [rsp + 79], 1         ; kv_element_type = raw FP32
     mov     dword [rsp + 83], 1         ; little-endian
 
     ; Geometry is serialized as LE32 only after checked nonzero/u32 validation.
