@@ -6,6 +6,7 @@ DEFAULT REL
 GLOBAL _start
 GLOBAL g_ctx
 EXTERN qwen3_ensure_runtime_identity
+EXTERN qwen3_ensure_model_layout_fingerprint
 
 SECTION .text
 _start:
@@ -63,6 +64,45 @@ _start:
     lea     rsi, [rel expected_model]
     mov     ecx, 32
     call    .compare
+
+    ; Geometry-bound model/layout fingerprint (adapter/layout/type/endian IDs = 1).
+    mov     qword [rel g_ctx + CTX_N_LAYERS], 36
+    mov     qword [rel g_ctx + CTX_N_KV_HEADS], 8
+    mov     qword [rel g_ctx + CTX_HEAD_DIM], 128
+    mov     qword [rel g_ctx + CTX_MAX_SEQ], 4096
+    mov     byte [rel fail_code], 4
+    call    qwen3_ensure_model_layout_fingerprint
+    test    rax, rax
+    jnz     .fail
+    cmp     qword [rel g_ctx + CTX_LAYOUT_VALID], 1
+    jne     .fail
+    lea     rdi, [rel g_ctx + CTX_LAYOUT_FINGERPRINT]
+    lea     rsi, [rel expected_layout]
+    mov     ecx, 32
+    call    .compare
+
+    ; Invalid geometry must preserve the layout-fingerprint sentinel.
+    mov     qword [rel g_ctx + CTX_LAYOUT_VALID], 0
+    mov     qword [rel g_ctx + CTX_N_LAYERS], 0
+    lea     rdi, [rel g_ctx + CTX_LAYOUT_FINGERPRINT]
+    mov     eax, 0x5a5a5a5a
+    mov     ecx, 8
+    cld
+    rep     stosd
+    mov     byte [rel fail_code], 5
+    call    qwen3_ensure_model_layout_fingerprint
+    cmp     rax, -74
+    jne     .fail
+    cmp     qword [rel g_ctx + CTX_LAYOUT_VALID], 0
+    jne     .fail
+    lea     rsi, [rel g_ctx + CTX_LAYOUT_FINGERPRINT]
+    mov     ecx, 32
+.layout_sentinel_loop:
+    cmp     byte [rsi], 0x5a
+    jne     .fail
+    inc     rsi
+    dec     ecx
+    jnz     .layout_sentinel_loop
 
     ; A failed recomputation must not publish partial digests or validity.
     mov     qword [rel g_ctx + CTX_IDENTITY_VALID], 0
@@ -124,6 +164,11 @@ expected_tokenizer:
     db 0xc0,0x74,0x7d,0x3c,0xa5,0x4c,0x27,0xe3
     db 0xf8,0x6b,0xc1,0x0a,0x1d,0x37,0x54,0xcd
     db 0x03,0x1b,0xd1,0xca,0x72,0x56,0xc8,0xed
+expected_layout:
+    db 0x71,0xb8,0x1a,0x56,0xf9,0x7e,0x76,0xf2
+    db 0xa6,0xb5,0xea,0x82,0x3a,0x7c,0xef,0x41
+    db 0xeb,0xd7,0x07,0xc6,0xbc,0xca,0xd7,0xa6
+    db 0x3c,0x39,0xf3,0x08,0xf9,0x8d,0x08,0xbc
 
 SECTION .bss
 alignb 16
