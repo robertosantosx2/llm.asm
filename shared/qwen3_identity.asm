@@ -92,13 +92,13 @@ qwen3_ensure_runtime_identity:
     ; Commit both digests together; validity is the final publication store.
     lea     rsi, [rsp]
     lea     rdi, [rbx + CTX_MODEL_DIGEST]
-    mov     ecx, 8
+    mov     ecx, 4
     cld
     rep     movsq
 
     lea     rsi, [rsp + 32]
     lea     rdi, [rbx + CTX_TOKENIZER_DIGEST]
-    mov     ecx, 8
+    mov     ecx, 4
     rep     movsq
 
     mov     qword [rbx + CTX_IDENTITY_VALID], 1
