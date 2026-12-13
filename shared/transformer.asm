@@ -443,6 +443,8 @@ model_free:
     jz      .done
     mov     rsi, [rbx + CTX_MMAP_SIZE]
     call    sys_munmap
+    mov     qword [rbx + CTX_MMAP_BASE], 0
+    mov     qword [rbx + CTX_MMAP_SIZE], 0
 .done:
     pop     rbx
     ret
