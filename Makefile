@@ -55,7 +55,9 @@ P1_SHARED_OBJS := \
 	$(BUILD)/matmul.o \
 	$(BUILD)/threads.o \
 	$(BUILD)/tokenizer.o \
-	$(BUILD)/transformer.o
+	$(BUILD)/transformer.o \
+	$(BUILD)/sha256.o \
+	$(BUILD)/qwen3_identity.o
 
 P1_OBJS := $(P1_SHARED_OBJS) $(BUILD)/main.o
 
@@ -100,7 +102,7 @@ TRAIN_OBJS := \
 	$(TRAIN_BUILD)/tui.o \
 	$(TRAIN_BUILD)/main.o
 
-.PHONY: all inference test-math test-sha256 check os os-check os-iso os-run train train-check check-all clean
+.PHONY: all inference test-math test-sha256 test-qwen3-identity check os os-check os-iso os-run train train-check check-all clean
 
 all: inference $(TEST) os train
 
@@ -126,6 +128,18 @@ $(BUILD)/test_math.o: $(P1_DIR)/test_math.asm $(SHARED_DIR)/constants.inc $(FAST
 
 $(BUILD)/sha256.o: $(SHARED_DIR)/sha256.asm | $(BUILD)
 	$(NASM) -f elf64 $< -o $@
+
+$(BUILD)/qwen3_identity.o: $(SHARED_DIR)/qwen3_identity.asm $(SHARED_DIR)/constants.inc | $(BUILD)
+	$(NASM) $(AFLAGS) $< -o $@
+
+$(BUILD)/test_qwen3_identity.o: tests/test_qwen3_identity.asm $(SHARED_DIR)/constants.inc | $(BUILD)
+	$(NASM) $(AFLAGS) $< -o $@
+
+$(BUILD)/test_qwen3_identity: $(BUILD)/sha256.o $(BUILD)/qwen3_identity.o $(BUILD)/test_qwen3_identity.o
+	$(LD) $(LDFLAGS) $^ -o $@
+
+test-qwen3-identity: $(BUILD)/test_qwen3_identity
+	$(BUILD)/test_qwen3_identity
 
 $(BUILD)/test_sha256.o: tests/test_sha256.asm | $(BUILD)
 	$(NASM) -f elf64 $< -o $@
@@ -210,7 +224,7 @@ train-check: $(TRAIN_TARGET)
 	readelf -S $(TRAIN_TARGET)
 	wc -l $(P3_DIR)/*.asm $(P3_DIR)/*.inc
 
-check-all: check os-check train-check test-sha256
+check-all: check os-check train-check test-sha256 test-qwen3-identity
 
 clean:
 	rm -rf $(BUILD)
