@@ -102,7 +102,7 @@
 %define MAX_PROMPT_TOKENS   8192
 %define MAX_GEN_TOKENS      8192
 
-; --- Runtime Context Struct (g_ctx, 256 bytes in .bss) ---
+; --- Runtime Context Struct (g_ctx, 400 bytes in .bss) ---
 %define CTX_MMAP_BASE       0
 %define CTX_MMAP_SIZE       8
 %define CTX_ARENA_BASE      16
@@ -156,4 +156,6 @@
 %define CTX_BUF_PROBS       360
 %define CTX_FP16_SCALES     368         ; uint32: 0 = v1 fp32 scales, 1 = v2 fp16 scales
 %define CTX_SCALE_SHIFT     372         ; uint32: 3 = fp32 (K>>3), 4 = fp16 (K>>4)
-%define CTX_SIZE            384
+%define CTX_KV_MAPPING_BASE  384         ; Linux: dedicated K/V mmap owner (0 on BARE_METAL)
+%define CTX_KV_MAPPING_SIZE  392         ; Linux: complete K+V mapping length
+%define CTX_SIZE             400
