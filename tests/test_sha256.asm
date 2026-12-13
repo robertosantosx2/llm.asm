@@ -7,6 +7,7 @@ EXTERN sha256_digest
 SECTION .text
 _start:
     ; Reject null output, null non-empty input, and lengths beyond SHA-256's limit.
+    mov     byte [rel fail_code], 1
     xor     edi, edi
     xor     esi, esi
     xor     edx, edx
@@ -14,6 +15,7 @@ _start:
     cmp     rax, -22
     jne     .fail
 
+    mov     byte [rel fail_code], 2
     xor     edi, edi
     mov     esi, 1
     lea     rdx, [rel digest_out]
@@ -21,6 +23,7 @@ _start:
     cmp     rax, -22
     jne     .fail
 
+    mov     byte [rel fail_code], 3
     lea     rdi, [rel input_abc]
     mov     rsi, 0x2000000000000000
     lea     rdx, [rel digest_out]
@@ -29,6 +32,7 @@ _start:
     jne     .fail
 
     ; Empty input.
+    mov     byte [rel fail_code], 4
     xor     edi, edi
     xor     esi, esi
     lea     rdx, [rel digest_out]
@@ -39,6 +43,7 @@ _start:
     call    .compare
 
     ; "abc".
+    mov     byte [rel fail_code], 5
     lea     rdi, [rel input_abc]
     mov     esi, 3
     lea     rdx, [rel digest_out]
@@ -49,6 +54,7 @@ _start:
     call    .compare
 
     ; Padding-boundary vectors (55, 56, 63, 64, 65 bytes).
+    mov     byte [rel fail_code], 6
     lea     rdi, [rel input_a55]
     mov     esi, 55
     lea     rdx, [rel digest_out]
@@ -58,6 +64,7 @@ _start:
     lea     rsi, [rel expected_a55]
     call    .compare
 
+    mov     byte [rel fail_code], 7
     lea     rdi, [rel input_a56]
     mov     esi, 56
     lea     rdx, [rel digest_out]
@@ -67,6 +74,7 @@ _start:
     lea     rsi, [rel expected_a56]
     call    .compare
 
+    mov     byte [rel fail_code], 8
     lea     rdi, [rel input_a63]
     mov     esi, 63
     lea     rdx, [rel digest_out]
@@ -76,6 +84,7 @@ _start:
     lea     rsi, [rel expected_a63]
     call    .compare
 
+    mov     byte [rel fail_code], 9
     lea     rdi, [rel input_a64]
     mov     esi, 64
     lea     rdx, [rel digest_out]
@@ -85,6 +94,7 @@ _start:
     lea     rsi, [rel expected_a64]
     call    .compare
 
+    mov     byte [rel fail_code], 10
     lea     rdi, [rel input_a65]
     mov     esi, 65
     lea     rdx, [rel digest_out]
@@ -95,6 +105,7 @@ _start:
     call    .compare
 
     ; Multi-block streaming vector.
+    mov     byte [rel fail_code], 11
     lea     rdi, [rel input_a1000]
     mov     esi, 1000
     lea     rdx, [rel digest_out]
@@ -116,8 +127,12 @@ _start:
     jne     .fail
     ret
 
-.fail:
+ .fail:
+    movzx   edi, byte [rel fail_code]
+    test    edi, edi
+    jnz     .fail_exit
     mov     edi, 1
+.fail_exit:
     mov     eax, 60
     syscall
 
@@ -173,3 +188,4 @@ expected_a1000:
 SECTION .bss
 alignb 16
 digest_out: resb 32
+fail_code: resb 1
