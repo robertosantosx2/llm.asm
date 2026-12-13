@@ -106,6 +106,16 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}   # optional; anonymous download works
         run: scripts/ci_fetch_model.sh "$SIZE"
 
+      # Exercise the Linux inference runtime too: this covers the dedicated
+      # KV mmap allocation, transformer cache writes, and model_free cleanup.
+      - name: Linux inference smoke (dedicated KV mapping)
+        run: |
+          mkdir -p build/ci-logs
+          make inference FAST_Q8=1
+          timeout 180 build/asm-llm -m "$MODEL" -p "Hi" -n 2 -t 1 -c 128 \
+            > "build/ci-logs/linux-inference-$SIZE.log" 2>&1
+          cat "build/ci-logs/linux-inference-$SIZE.log"
+
       - name: Banner test
         run: |
           mkdir -p build/ci-logs
