@@ -4,6 +4,7 @@ DEFAULT REL
 %include "constants.inc"
 
 GLOBAL _start
+GLOBAL g_ctx
 EXTERN qwen3_ensure_runtime_identity
 
 SECTION .text
