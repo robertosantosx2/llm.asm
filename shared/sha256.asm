@@ -137,6 +137,9 @@ SECTION .text
 sha256_digest:
     test    rdx, rdx
     jz      .invalid
+    mov     rax, 0x1fffffffffffffff   ; SHA-256 bit length must fit in uint64
+    cmp     rsi, rax
+    ja      .invalid
     test    rsi, rsi
     jz      .args_ok
     test    rdi, rdi
