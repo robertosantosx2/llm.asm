@@ -341,6 +341,10 @@ model_init:
     jo      .err_kv_arena
     test    rax, rax
     jz      .err_kv_arena
+    ; Preserve the original 64-byte alignment of both K and V buffers.
+    add     rax, 63
+    jc      .err_kv_arena
+    and     rax, -64
     imul    rax, 2
     jo      .err_kv_arena
     mov     rsi, rax                    ; mapping_size (K + V)
