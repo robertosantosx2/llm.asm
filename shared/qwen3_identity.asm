@@ -15,6 +15,7 @@ DEFAULT REL
 EXTERN g_ctx
 EXTERN sha256_digest
 GLOBAL qwen3_ensure_runtime_identity
+GLOBAL qwen3_ensure_model_layout_fingerprint
 
 %define EBADMSG 74
 %define EINVAL 22
@@ -116,3 +117,126 @@ qwen3_ensure_runtime_identity:
     pop     rbp
     pop     rbx
     ret
+
+; ----------------------------------------------------------------------------
+; int64 qwen3_ensure_model_layout_fingerprint(void)
+;
+; Canonical descriptor:
+;   domain[39] = "llm.asm/flashkv/qwen3-fastq8-layout/v1\\0"
+;   model_digest[32]
+;   LE32(adapter_schema=1, kv_layout_id=1, kv_element_type=1, endian=1,
+;        n_layers, n_kv_heads, head_dim, max_seq)
+; SHA-256 of the exact 103-byte descriptor is the manifest fingerprint.
+; ----------------------------------------------------------------------------
+qwen3_ensure_model_layout_fingerprint:
+    push    rbx
+    push    rbp
+    push    r12
+    push    r13
+    push    r14
+    push    r15
+    sub     rsp, 168                    ; descriptor[103] + digest[32] + alignment
+
+    lea     rbx, [rel g_ctx]
+    mov     rax, [rbx + CTX_LAYOUT_VALID]
+    test    rax, rax
+    jz      .layout_compute
+    cmp     rax, 1
+    jne     .layout_bad
+    xor     eax, eax
+    jmp     .layout_return
+
+.layout_compute:
+    call    qwen3_ensure_runtime_identity
+    test    rax, rax
+    js      .layout_return
+    cmp     qword [rbx + CTX_IDENTITY_VALID], 1
+    jne     .layout_bad
+
+    ; Build the domain-separated canonical descriptor in private staging.
+    lea     rsi, [rel qwen3_layout_domain]
+    lea     rdi, [rsp]
+    mov     ecx, 39
+    cld
+    rep     movsb
+
+    lea     rsi, [rbx + CTX_MODEL_DIGEST]
+    lea     rdi, [rsp + 39]
+    mov     ecx, 32
+    rep     movsb
+
+    mov     dword [rsp + 71], 1         ; adapter_schema = Qwen3 FAST_Q8=1 v1
+    mov     dword [rsp + 75], 1         ; kv_layout_id = head-major v1
+    mov     dword [rsp + 79], 1         ; kv_element_type = raw FP32
+    mov     dword [rsp + 83], 1         ; little-endian
+
+    ; Geometry is serialized as LE32 only after checked nonzero/u32 validation.
+    mov     rax, [rbx + CTX_N_LAYERS]
+    test    rax, rax
+    jz      .layout_bad
+    mov     rdx, rax
+    shr     rdx, 32
+    test    rdx, rdx
+    jnz     .layout_bad
+    mov     [rsp + 87], eax
+
+    mov     rax, [rbx + CTX_N_KV_HEADS]
+    test    rax, rax
+    jz      .layout_bad
+    mov     rdx, rax
+    shr     rdx, 32
+    test    rdx, rdx
+    jnz     .layout_bad
+    mov     [rsp + 91], eax
+
+    mov     rax, [rbx + CTX_HEAD_DIM]
+    test    rax, rax
+    jz      .layout_bad
+    mov     rdx, rax
+    shr     rdx, 32
+    test    rdx, rdx
+    jnz     .layout_bad
+    mov     [rsp + 95], eax
+
+    mov     rax, [rbx + CTX_MAX_SEQ]
+    test    rax, rax
+    jz      .layout_bad
+    mov     rdx, rax
+    shr     rdx, 32
+    test    rdx, rdx
+    jnz     .layout_bad
+    mov     [rsp + 99], eax
+
+    ; Hash the exact 103-byte descriptor into private staging.
+    lea     rdi, [rsp]
+    mov     esi, 103
+    lea     rdx, [rsp + 128]
+    call    sha256_digest
+    test    rax, rax
+    js      .layout_return
+
+    ; Publish the fingerprint, then its validity marker.
+    lea     rsi, [rsp + 128]
+    lea     rdi, [rbx + CTX_LAYOUT_FINGERPRINT]
+    mov     ecx, 4
+    cld
+    rep     movsq
+    mov     qword [rbx + CTX_LAYOUT_VALID], 1
+    xor     eax, eax
+    jmp     .layout_return
+
+.layout_bad:
+    mov     rax, -EBADMSG
+.layout_return:
+    add     rsp, 168
+    pop     r15
+    pop     r14
+    pop     r13
+    pop     r12
+    pop     rbp
+    pop     rbx
+    ret
+
+SECTION .rodata
+qwen3_layout_domain:
+    db "llm.asm/flashkv/qwen3-fastq8-layout/v1", 0
