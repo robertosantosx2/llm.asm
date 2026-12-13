@@ -131,15 +131,16 @@ _start:
     ; Emit the computed digest as hex to make CI failures diagnosable.
     lea     rsi, [rel digest_out]
     lea     rdi, [rel digest_hex]
+    lea     rbx, [rel hexchars]
     mov     ecx, 32
 .hex_loop:
     movzx   eax, byte [rsi]
     mov     edx, eax
     shr     eax, 4
     and     edx, 15
-    mov     al, [rel hexchars + rax]
+    mov     al, [rbx + rax]
     mov     [rdi], al
-    mov     al, [rel hexchars + rdx]
+    mov     al, [rbx + rdx]
     mov     [rdi + 1], al
     inc     rsi
     add     rdi, 2
