@@ -229,6 +229,19 @@ _start:
     cmp     qword [rel munmap_calls], 1
     jne     .fail
 
+    ; Generation limit must fit the fixed runtime token buffer.
+    mov     dword [rel meta + 176], 1
+    mov     dword [rel meta + 180], 8193
+    mov     byte [rel fail_code], 4
+    lea     rdi, [rel cfg]
+    call    qwen3_publish_restore
+    cmp     rax, -22
+    jne     .fail
+    cmp     qword [rel g_chat_pos], 77
+    jne     .fail
+    cmp     qword [rel munmap_calls], 1
+    jne     .fail
+
     xor     edi, edi
     mov     eax, 60
     syscall
