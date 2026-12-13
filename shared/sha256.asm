@@ -46,12 +46,12 @@ GLOBAL sha256_digest
 
     mov     eax, %1
     and     eax, %2
-    mov     edx, %1
-    and     edx, %3
-    xor     eax, edx
-    mov     edx, %2
-    and     edx, %3
-    xor     eax, edx
+    mov     r15d, %1
+    and     r15d, %3
+    xor     eax, r15d
+    mov     r15d, %2
+    and     r15d, %3
+    xor     eax, r15d
     add     r11d, eax
 
     ; Rotate the working variables and apply T1/T2.
@@ -173,7 +173,9 @@ sha256_digest:
 .full_blocks:
     test    r15, r15
     jz      .make_tail
+    mov     [rsp + 424], r15           ; compression uses r15d as scratch
     SHA256_COMPRESS
+    mov     r15, [rsp + 424]
     add     r12, 64
     dec     r15
     jmp     .full_blocks
