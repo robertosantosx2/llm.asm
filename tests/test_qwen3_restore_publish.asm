@@ -26,7 +26,8 @@ _start:
     cld
     rep     stosd
 
-    mov     qword [rel meta + 0], 0x314d533351564b46
+    mov     rax, 0x314d533351564b46
+    mov     [rel meta + 0], rax
     mov     word [rel meta + 8], 1
     mov     word [rel meta + 10], 0
     mov     word [rel meta + 12], 224
