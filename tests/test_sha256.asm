@@ -6,6 +6,28 @@ EXTERN sha256_digest
 
 SECTION .text
 _start:
+    ; Reject null output, null non-empty input, and lengths beyond SHA-256's limit.
+    xor     edi, edi
+    xor     esi, esi
+    xor     edx, edx
+    call    sha256_digest
+    cmp     rax, -22
+    jne     .fail
+
+    xor     edi, edi
+    mov     esi, 1
+    lea     rdx, [rel digest_out]
+    call    sha256_digest
+    cmp     rax, -22
+    jne     .fail
+
+    lea     rdi, [rel input_abc]
+    mov     rsi, 0x2000000000000000
+    lea     rdx, [rel digest_out]
+    call    sha256_digest
+    cmp     rax, -22
+    jne     .fail
+
     ; Empty input.
     xor     edi, edi
     xor     esi, esi
