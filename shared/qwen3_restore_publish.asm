@@ -194,6 +194,8 @@ qwen3_publish_restore:
     mov     eax, [r12 + 180]
     test    eax, eax
     jz      .publish_bad
+    cmp     eax, MAX_GEN_TOKENS
+    ja      .publish_bad
     mov     [rsp + 44], eax             ; opt_max_tok
 
     mov     eax, [r12 + 184]
