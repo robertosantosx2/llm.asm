@@ -37,6 +37,11 @@ _start:
     jnz     .fail
     cmp     qword [rel g_ctx + CTX_IDENTITY_VALID], 1
     jne     .fail
+    ; The helper must not write past g_ctx into the adjacent mapped artifact.
+    cmp     dword [rel model_blob + HDR_MAGIC], ASMBIN_MAGIC
+    jne     .fail
+    cmp     dword [rel model_blob + HDR_VERSION], ASMBIN_VERSION
+    jne     .fail
 
     lea     rdi, [rel g_ctx + CTX_MODEL_DIGEST]
     lea     rsi, [rel expected_model]
