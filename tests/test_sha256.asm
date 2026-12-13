@@ -94,6 +94,16 @@ _start:
     lea     rsi, [rel expected_a65]
     call    .compare
 
+    ; Multi-block streaming vector.
+    lea     rdi, [rel input_a1000]
+    mov     esi, 1000
+    lea     rdx, [rel digest_out]
+    call    sha256_digest
+    test    rax, rax
+    jnz     .fail
+    lea     rsi, [rel expected_a1000]
+    call    .compare
+
     xor     edi, edi
     mov     eax, 60
     syscall
@@ -153,6 +163,12 @@ input_a56: times 56 db 'a'
 input_a63: times 63 db 'a'
 input_a64: times 64 db 'a'
 input_a65: times 65 db 'a'
+input_a1000: times 1000 db 'a'
+expected_a1000:
+    db 0x41,0xed,0xec,0xe4,0x2d,0x63,0xe8,0xd9
+    db 0xbf,0x51,0x5a,0x9b,0xa6,0x93,0x2e,0x1c
+    db 0x20,0xcb,0xc9,0xf5,0xa5,0xd1,0x34,0x64
+    db 0x5a,0xdb,0x5d,0xb1,0xb9,0x73,0x7e,0xa3
 
 SECTION .bss
 alignb 16
