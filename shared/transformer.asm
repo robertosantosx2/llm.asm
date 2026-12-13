@@ -425,6 +425,7 @@ model_free:
     lea     rbx, [rel g_ctx]
     ; A subsequent model load must recompute both artifact identities.
     mov     qword [rbx + CTX_IDENTITY_VALID], 0
+    mov     qword [rbx + CTX_LAYOUT_VALID], 0
     ; Linux K/V mapping has independent ownership from the scratch arena.
     mov     rdi, [rbx + CTX_KV_MAPPING_BASE]
     test    rdi, rdi
