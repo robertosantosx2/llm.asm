@@ -102,7 +102,7 @@
 %define MAX_PROMPT_TOKENS   8192
 %define MAX_GEN_TOKENS      8192
 
-; --- Runtime Context Struct (g_ctx, 400 bytes in .bss) ---
+; --- Runtime Context Struct (g_ctx, 480 bytes in .bss) ---
 %define CTX_MMAP_BASE       0
 %define CTX_MMAP_SIZE       8
 %define CTX_ARENA_BASE      16
@@ -158,4 +158,7 @@
 %define CTX_SCALE_SHIFT     372         ; uint32: 3 = fp32 (K>>3), 4 = fp16 (K>>4)
 %define CTX_KV_MAPPING_BASE  384         ; Linux: dedicated K/V mmap owner (0 on BARE_METAL)
 %define CTX_KV_MAPPING_SIZE  392         ; Linux: complete K+V mapping length
-%define CTX_SIZE             400
+%define CTX_MODEL_DIGEST     400         ; SHA-256 of exact .asmbin artifact (32 bytes)
+%define CTX_TOKENIZER_DIGEST 432         ; SHA-256 of packed tokenizer section (32 bytes)
+%define CTX_IDENTITY_VALID   464         ; uint64, published last after both hashes succeed
+%define CTX_SIZE             480
