@@ -128,6 +128,28 @@ _start:
     ret
 
  .fail:
+    ; Emit the computed digest as hex to make CI failures diagnosable.
+    lea     rsi, [rel digest_out]
+    lea     rdi, [rel digest_hex]
+    mov     ecx, 32
+.hex_loop:
+    movzx   eax, byte [rsi]
+    mov     edx, eax
+    shr     eax, 4
+    and     edx, 15
+    mov     al, [rel hexchars + rax]
+    mov     [rdi], al
+    mov     al, [rel hexchars + rdx]
+    mov     [rdi + 1], al
+    inc     rsi
+    add     rdi, 2
+    dec     ecx
+    jnz     .hex_loop
+    mov     eax, 1
+    mov     edi, 2
+    lea     rsi, [rel digest_hex]
+    mov     edx, 64
+    syscall
     movzx   edi, byte [rel fail_code]
     test    edi, edi
     jnz     .fail_exit
@@ -172,6 +194,7 @@ expected_a65:
     db 0x41,0x98,0xe7,0x6e,0xa8,0xab,0x7f,0x1a
     db 0x41,0x68,0x5d,0x6a,0xd6,0x2a,0xa9,0x14
     db 0x6d,0x30,0x1d,0x4f,0x17,0xeb,0x0a,0xe0
+hexchars: db "0123456789abcdef"
 input_abc: db "abc"
 input_a55: times 55 db 'a'
 input_a56: times 56 db 'a'
@@ -189,3 +212,4 @@ SECTION .bss
 alignb 16
 digest_out: resb 32
 fail_code: resb 1
+digest_hex: resb 64
