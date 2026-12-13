@@ -337,12 +337,12 @@ model_init:
     jo      .err_kv_arena
     imul    rax, [rbx + CTX_KV_DIM]
     jo      .err_kv_arena
-    shl     rax, 2
-    jc      .err_kv_arena
+    imul    rax, 4
+    jo      .err_kv_arena
     test    rax, rax
     jz      .err_kv_arena
-    shl     rax, 1
-    jc      .err_kv_arena
+    imul    rax, 2
+    jo      .err_kv_arena
     mov     rsi, rax                    ; mapping_size (K + V)
     mov     rdi, rax
     call    sys_mmap_anon
