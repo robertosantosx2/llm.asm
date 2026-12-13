@@ -54,8 +54,7 @@ GLOBAL sha256_digest
     xor     eax, r15d
     add     r11d, eax
 
-    ; Rotate the working variables and apply T1/T2.
-    add     r10d, %4
+    ; Rotate the working variables. Keep T1 intact for both a=T1+T2 and e=d+T1.
     mov     %8, %7
     mov     %7, %6
     mov     %6, %5
