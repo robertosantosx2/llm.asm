@@ -330,7 +330,7 @@ model_init:
     dec     edx
     jnz     .reloc_linux_lp
 
-    ; Allocate one contiguous K+V mapping. K is at base, V at base+tensor_bytes.
+    ; Allocate one contiguous K+V mapping. V starts after align64(tensor_bytes).
     ; All arithmetic is checked before invoking mmap.
     mov     rax, [rbx + CTX_N_LAYERS]
     imul    rax, [rbx + CTX_MAX_SEQ]
@@ -343,7 +343,7 @@ model_init:
     jz      .err_kv_arena
     ; Preserve the original 64-byte alignment of both K and V buffers.
     add     rax, 63
-    jc      .err_kv_arena
+    jo      .err_kv_arena
     and     rax, -64
     imul    rax, 2
     jo      .err_kv_arena
@@ -355,7 +355,7 @@ model_init:
     mov     [rbx + CTX_KV_MAPPING_BASE], rax
     mov     [rbx + CTX_KV_MAPPING_SIZE], rsi
     mov     [rbx + CTX_BUF_K_CACHE], rax
-    shr     rsi, 1                      ; recover tensor_bytes from total mapping length
+    shr     rsi, 1                      ; recover aligned tensor stride from mapping length
     add     rax, rsi
     mov     [rbx + CTX_BUF_V_CACHE], rax
 %endif
