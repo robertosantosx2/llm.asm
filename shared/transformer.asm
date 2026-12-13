@@ -317,7 +317,6 @@ model_init:
     lea     rcx, [rbx + CTX_BUF_X]
     mov     edx, 20
 .reloc_linux_lp:
-    cmp     rcx, rbx
     ; Skip K and V cache slots at offsets 328 and 336.
     lea     r9, [rbx + CTX_BUF_K_CACHE]
     cmp     rcx, r9
@@ -342,7 +341,6 @@ model_init:
     jc      .err_kv_arena
     test    rax, rax
     jz      .err_kv_arena
-    mov     r8, rax                     ; tensor_bytes
     shl     rax, 1
     jc      .err_kv_arena
     mov     rsi, rax                    ; mapping_size (K + V)
@@ -353,7 +351,8 @@ model_init:
     mov     [rbx + CTX_KV_MAPPING_BASE], rax
     mov     [rbx + CTX_KV_MAPPING_SIZE], rsi
     mov     [rbx + CTX_BUF_K_CACHE], rax
-    add     rax, r8
+    shr     rsi, 1                      ; recover tensor_bytes from total mapping length
+    add     rax, rsi
     mov     [rbx + CTX_BUF_V_CACHE], rax
 %endif
 
