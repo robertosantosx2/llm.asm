@@ -187,14 +187,14 @@ qwen3_publish_restore:
     mov     eax, [r12 + 180]
     test    eax, eax
     jz      .publish_bad
-    mov     [rsp + 48], rax             ; opt_max_tok
+    mov     [rsp + 44], eax             ; opt_max_tok
 
     mov     eax, [r12 + 184]
     test    eax, 1
     jz      .publish_bad               ; opt_chat required
     test    eax, 0xfffffff8
     jnz     .publish_bad
-    mov     [rsp + 32], rax             ; session_flags
+    mov     [rsp + 32], eax             ; session_flags
 
     ; Temperature: finite, non-negative, and sampling_mode-consistent.
     mov     eax, [r12 + 188]
@@ -205,7 +205,7 @@ qwen3_publish_restore:
     and     edx, 0xff
     cmp     edx, 0xff
     je      .publish_bad
-    mov     [rsp + 40], rax             ; temperature bits
+    mov     [rsp + 36], eax             ; temperature bits
     mov     edx, [r12 + 196]
     cmp     eax, 0
     jne     .temp_sampling
@@ -230,14 +230,14 @@ qwen3_publish_restore:
     jz      .publish_bad
     cmp     eax, 0x3f800000
     ja      .publish_bad
-    mov     [rsp + 44], rax             ; top-p bits
+    mov     [rsp + 40], eax             ; top-p bits
 
     cmp     dword [r12 + 200], 1        ; xorshift64* ABI
     jne     .publish_bad
     mov     rax, [r12 + 204]
     test    rax, rax
     jz      .publish_bad
-    mov     [rsp + 56], rax             ; exact PRNG state
+    mov     [rsp + 48], rax             ; exact PRNG state
 
     ; Reserved bytes must remain zero (decoder also enforces this).
     lea     rsi, [r12 + 212]
@@ -302,7 +302,6 @@ qwen3_publish_restore:
     mov     [rsp + 8], rax
     mov     rax, [rbx + CTX_KV_MAPPING_SIZE]
     mov     [rsp + 16], rax
-    test    qword [rsp + 8], 0
     ; Empty old mapping is allowed only as (0,0).
     cmp     qword [rsp + 8], 0
     jne     .old_owner_nonzero
@@ -334,13 +333,13 @@ qwen3_publish_restore:
     shr     eax, 2
     and     eax, 1
     mov     [rel opt_raw], eax
-    mov     eax, [rsp + 40]
+    mov     eax, [rsp + 36]
     mov     [rel opt_temp], eax
-    mov     eax, [rsp + 44]
+    mov     eax, [rsp + 40]
     mov     [rel opt_topp], eax
-    mov     rax, [rsp + 48]
+    mov     eax, [rsp + 44]
     mov     [rel opt_max_tok], rax
-    mov     rax, [rsp + 56]
+    mov     rax, [rsp + 48]
     mov     [rel opt_rng], rax
 
     ; Publication is complete. Reclaim the previous K/V mapping afterwards.
