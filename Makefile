@@ -57,7 +57,8 @@ P1_SHARED_OBJS := \
 	$(BUILD)/tokenizer.o \
 	$(BUILD)/transformer.o \
 	$(BUILD)/sha256.o \
-	$(BUILD)/qwen3_identity.o
+	$(BUILD)/qwen3_identity.o \
+	$(BUILD)/qwen3_restore_publish.o
 
 P1_OBJS := $(P1_SHARED_OBJS) $(BUILD)/main.o
 
@@ -130,6 +131,9 @@ $(BUILD)/sha256.o: $(SHARED_DIR)/sha256.asm | $(BUILD)
 	$(NASM) -f elf64 $< -o $@
 
 $(BUILD)/qwen3_identity.o: $(SHARED_DIR)/qwen3_identity.asm $(SHARED_DIR)/constants.inc | $(BUILD)
+	$(NASM) $(AFLAGS) $< -o $@
+
+$(BUILD)/qwen3_restore_publish.o: $(SHARED_DIR)/qwen3_restore_publish.asm $(SHARED_DIR)/constants.inc | $(BUILD)
 	$(NASM) $(AFLAGS) $< -o $@
 
 $(BUILD)/test_qwen3_identity.o: tests/test_qwen3_identity.asm $(SHARED_DIR)/constants.inc | $(BUILD)
