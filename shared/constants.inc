@@ -160,5 +160,7 @@
 %define CTX_KV_MAPPING_SIZE  392         ; Linux: complete K+V mapping length
 %define CTX_MODEL_DIGEST     400         ; SHA-256 of exact .asmbin artifact (32 bytes)
 %define CTX_TOKENIZER_DIGEST 432         ; SHA-256 of packed tokenizer section (32 bytes)
-%define CTX_IDENTITY_VALID   464         ; uint64, published last after both hashes succeed
-%define CTX_SIZE             480
+%define CTX_IDENTITY_VALID   464         ; uint64, published last after both artifact hashes succeed
+%define CTX_LAYOUT_FINGERPRINT 472       ; SHA-256 of model + adapter/layout + geometry (32 bytes)
+%define CTX_LAYOUT_VALID     504         ; uint64, published last after fingerprint succeeds
+%define CTX_SIZE             512
