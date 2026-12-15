@@ -126,11 +126,10 @@ qwen3_publish_restore:
     cmp     dword [r12 + 16], 0
     jne     .publish_bad
 
-    ; Session ID and generation are independently nonzero identifiers.
-    cmp     qword [r12 + 24], 0
-    je      .publish_bad
-    cmp     qword [r12 + 32], 0
-    je      .publish_bad
+    ; The 128-bit session ID must be nonzero; generation is a separate u64.
+    mov     rax, [r12 + 24]
+    or      rax, [r12 + 32]
+    jz      .publish_bad
     cmp     qword [r12 + 40], 0
     je      .publish_bad
 
