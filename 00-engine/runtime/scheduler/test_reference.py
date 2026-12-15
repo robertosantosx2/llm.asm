@@ -550,9 +550,11 @@ def abi_callsite_audit():
     for name in ("scheduler.asm", "radix.inc", "batch.inc", "verify.inc"):
         source = (root / name).read_text()
         if name == "scheduler.asm":
-            source = re.sub(r"(?ms)^%macro ABI_CALL 1\\n.*?^%endmacro\\n", "", source)
+            start = source.index("%macro ABI_CALL 1")
+            end = source.index("%endmacro", start) + len("%endmacro")
+            source = source[:start] + source[end:]
         naked = [(i, line) for i, line in enumerate(source.splitlines(), 1)
-                 if re.match(r"^\\s*call\\s+", line, re.IGNORECASE)]
+                 if re.match(r"^[ \\t]*call[ \\t]+", line, re.IGNORECASE)]
         assert not naked, (name, naked)
         assert "ABI_CALL " in source, name
     print("PASS System V stack-aligned internal call-site audit")
