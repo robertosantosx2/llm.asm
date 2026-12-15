@@ -47,6 +47,7 @@ AFLAGS     := -f elf64 -DFAST_Q8=$(FAST_Q8) -I$(SHARED_DIR)/
 P1_DIR  := 01-qwen3-inference
 TARGET  := $(BUILD)/asm-llm
 TEST    := $(BUILD)/test_math
+SHA256_TEST := $(BUILD)/test_sha256
 
 P1_SHARED_OBJS := \
 	$(BUILD)/syscalls.o \
@@ -99,7 +100,7 @@ TRAIN_OBJS := \
 	$(TRAIN_BUILD)/tui.o \
 	$(TRAIN_BUILD)/main.o
 
-.PHONY: all inference test-math check os os-check os-iso os-run train train-check check-all clean
+.PHONY: all inference test-math test-sha256 check os os-check os-iso os-run train train-check check-all clean
 
 all: inference $(TEST) os train
 
@@ -122,6 +123,18 @@ $(BUILD)/main.o: $(P1_DIR)/main.asm $(SHARED_DIR)/constants.inc | $(BUILD)
 
 $(BUILD)/test_math.o: $(P1_DIR)/test_math.asm $(SHARED_DIR)/constants.inc $(FAST_Q8_STAMP) | $(BUILD)
 	$(NASM) $(AFLAGS) $< -o $@
+
+$(BUILD)/sha256.o: $(SHARED_DIR)/sha256.asm | $(BUILD)
+	$(NASM) -f elf64 $< -o $@
+
+$(BUILD)/test_sha256.o: tests/test_sha256.asm | $(BUILD)
+	$(NASM) -f elf64 $< -o $@
+
+$(SHA256_TEST): $(BUILD)/sha256.o $(BUILD)/test_sha256.o
+	$(LD) $(LDFLAGS) $^ -o $@
+
+test-sha256: $(SHA256_TEST)
+	$(SHA256_TEST)
 
 $(TARGET): $(P1_OBJS)
 	$(LD) $(LDFLAGS) $(P1_OBJS) -o $@
@@ -197,7 +210,7 @@ train-check: $(TRAIN_TARGET)
 	readelf -S $(TRAIN_TARGET)
 	wc -l $(P3_DIR)/*.asm $(P3_DIR)/*.inc
 
-check-all: check os-check train-check
+check-all: check os-check train-check test-sha256
 
 clean:
 	rm -rf $(BUILD)
