@@ -57,7 +57,8 @@ P1_SHARED_OBJS := \
 	$(BUILD)/tokenizer.o \
 	$(BUILD)/transformer.o \
 	$(BUILD)/sha256.o \
-	$(BUILD)/qwen3_identity.o
+	$(BUILD)/qwen3_identity.o \
+	$(BUILD)/qwen3_restore_publish.o
 
 P1_OBJS := $(P1_SHARED_OBJS) $(BUILD)/main.o
 
@@ -102,7 +103,7 @@ TRAIN_OBJS := \
 	$(TRAIN_BUILD)/tui.o \
 	$(TRAIN_BUILD)/main.o
 
-.PHONY: all inference test-math test-sha256 test-qwen3-identity check os os-check os-iso os-run train train-check check-all clean
+.PHONY: all inference test-math test-sha256 test-qwen3-identity test-qwen3-publish check os os-check os-iso os-run train train-check check-all clean
 
 all: inference $(TEST) os train
 
@@ -131,6 +132,18 @@ $(BUILD)/sha256.o: $(SHARED_DIR)/sha256.asm | $(BUILD)
 
 $(BUILD)/qwen3_identity.o: $(SHARED_DIR)/qwen3_identity.asm $(SHARED_DIR)/constants.inc | $(BUILD)
 	$(NASM) $(AFLAGS) $< -o $@
+
+$(BUILD)/qwen3_restore_publish.o: $(SHARED_DIR)/qwen3_restore_publish.asm $(SHARED_DIR)/constants.inc | $(BUILD)
+	$(NASM) $(AFLAGS) $< -o $@
+
+$(BUILD)/test_qwen3_restore_publish.o: tests/test_qwen3_restore_publish.asm $(SHARED_DIR)/constants.inc | $(BUILD)
+	$(NASM) $(AFLAGS) $< -o $@
+
+$(BUILD)/test_qwen3_restore_publish: $(BUILD)/sha256.o $(BUILD)/qwen3_identity.o $(BUILD)/qwen3_restore_publish.o $(BUILD)/test_qwen3_restore_publish.o
+	$(LD) $(LDFLAGS) $^ -o $@
+
+test-qwen3-publish: $(BUILD)/test_qwen3_restore_publish
+	$(BUILD)/test_qwen3_restore_publish
 
 $(BUILD)/test_qwen3_identity.o: tests/test_qwen3_identity.asm $(SHARED_DIR)/constants.inc | $(BUILD)
 	$(NASM) $(AFLAGS) $< -o $@
@@ -224,7 +237,7 @@ train-check: $(TRAIN_TARGET)
 	readelf -S $(TRAIN_TARGET)
 	wc -l $(P3_DIR)/*.asm $(P3_DIR)/*.inc
 
-check-all: check os-check train-check test-sha256 test-qwen3-identity
+check-all: check os-check train-check test-sha256 test-qwen3-identity test-qwen3-publish
 
 clean:
 	rm -rf $(BUILD)

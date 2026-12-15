@@ -76,6 +76,26 @@ model_init:
     sub     rsp, STAT_SIZE + 8          ; 6 pushes (48) + 152 + 8(ret) = 208 (16B aligned)
 
     lea     rbx, [rel g_ctx]
+
+    ; Refuse reinitialization while any mapping owner remains recorded.
+    ; In particular, never overwrite a KV owner retained after munmap failure.
+    cmp     qword [rbx + CTX_MMAP_BASE], 0
+    jne     .err_owned
+    cmp     qword [rbx + CTX_MMAP_SIZE], 0
+    jne     .err_owned
+    cmp     qword [rbx + CTX_ARENA_BASE], 0
+    jne     .err_owned
+    cmp     qword [rbx + CTX_ARENA_SIZE], 0
+    jne     .err_owned
+    cmp     qword [rbx + CTX_KV_MAPPING_BASE], 0
+    jne     .err_owned
+    cmp     qword [rbx + CTX_KV_MAPPING_SIZE], 0
+    jne     .err_owned
+    cmp     qword [rbx + CTX_KV_RETIRED_BASE], 0
+    jne     .err_owned
+    cmp     qword [rbx + CTX_KV_RETIRED_SIZE], 0
+    jne     .err_owned
+
 %ifdef BARE_METAL
     mov     r15, rdi                    ; base ptr in physical RAM
     mov     r14, rsi                    ; size
@@ -369,6 +389,9 @@ model_init:
     xor     eax, eax                    ; success!
     jmp     .ret
 
+.err_owned:
+    mov     rax, -16                    ; EBUSY: caller must finish model_free first
+    jmp     .ret
 .err_kv_arena:
     ; The scratch arena was already allocated; release it before the model map.
     mov     rdi, [rbx + CTX_ARENA_BASE]
@@ -376,24 +399,44 @@ model_init:
     jz      .err_kv_model
     mov     rsi, [rbx + CTX_ARENA_SIZE]
     call    sys_munmap
+    test    rax, rax
+    js      .err_kv_model             ; preserve arena owner for model_free retry
     mov     qword [rbx + CTX_ARENA_BASE], 0
     mov     qword [rbx + CTX_ARENA_SIZE], 0
 .err_kv_model:
     mov     rdi, r15
     mov     rsi, r14
     call    sys_munmap
+    test    rax, rax
+    js      .err_kv_model_done
+    mov     qword [rbx + CTX_MMAP_BASE], 0
+    mov     qword [rbx + CTX_MMAP_SIZE], 0
+.err_kv_model_done:
     mov     rax, -5
     jmp     .ret
 .err_arena:
+    ; The arena mmap itself failed, so clear its requested size (no owner exists).
+    mov     qword [rbx + CTX_ARENA_SIZE], 0
     mov     rdi, r15
     mov     rsi, r14
     call    sys_munmap
+    test    rax, rax
+    js      .err_arena_done
+    mov     qword [rbx + CTX_MMAP_BASE], 0
+    mov     qword [rbx + CTX_MMAP_SIZE], 0
+.err_arena_done:
     mov     rax, -4
     jmp     .ret
 .err_bad_hdr:
     mov     rdi, r15
     mov     rsi, r14
     call    sys_munmap
+    test    rax, rax
+    jns     .err_bad_hdr_released
+    ; Keep the invalid model mapping owned so model_free can retry the release.
+    mov     [rbx + CTX_MMAP_BASE], r15
+    mov     [rbx + CTX_MMAP_SIZE], r14
+.err_bad_hdr_released:
     mov     rax, -3
     jmp     .ret
 %ifndef BARE_METAL
@@ -422,37 +465,76 @@ model_init:
 ; ----------------------------------------------------------------------------
 model_free:
     push    rbx
+    push    r12
+    sub     rsp, 8                      ; preserve 16-byte alignment before syscalls
+    xor     r12d, r12d                  ; nonzero if any mapping remains owned
     lea     rbx, [rel g_ctx]
     ; A subsequent model load must recompute both artifact identities.
     mov     qword [rbx + CTX_IDENTITY_VALID], 0
     mov     qword [rbx + CTX_LAYOUT_VALID], 0
-    ; Linux K/V mapping has independent ownership from the scratch arena.
+
+    ; Retry a superseded KV mapping retained after a failed post-publish unmap.
+    mov     rdi, [rbx + CTX_KV_RETIRED_BASE]
+    test    rdi, rdi
+    jz      .unmap_active_kv
+    mov     rsi, [rbx + CTX_KV_RETIRED_SIZE]
+    call    sys_munmap
+    test    rax, rax
+    js      .retired_unmap_failed
+    mov     qword [rbx + CTX_KV_RETIRED_BASE], 0
+    mov     qword [rbx + CTX_KV_RETIRED_SIZE], 0
+    jmp     .unmap_active_kv
+.retired_unmap_failed:
+    mov     r12d, 1
+
+.unmap_active_kv:
+    ; Linux active K/V mapping has independent ownership from the scratch arena.
     mov     rdi, [rbx + CTX_KV_MAPPING_BASE]
     test    rdi, rdi
     jz      .unmap_arena
     mov     rsi, [rbx + CTX_KV_MAPPING_SIZE]
     call    sys_munmap
+    test    rax, rax
+    js      .active_kv_unmap_failed
     mov     qword [rbx + CTX_KV_MAPPING_BASE], 0
     mov     qword [rbx + CTX_KV_MAPPING_SIZE], 0
     mov     qword [rbx + CTX_BUF_K_CACHE], 0
     mov     qword [rbx + CTX_BUF_V_CACHE], 0
+    jmp     .unmap_arena
+.active_kv_unmap_failed:
+    mov     r12d, 1
+
 .unmap_arena:
     mov     rdi, [rbx + CTX_ARENA_BASE]
     test    rdi, rdi
     jz      .unmap_model
     mov     rsi, [rbx + CTX_ARENA_SIZE]
     call    sys_munmap
+    test    rax, rax
+    js      .arena_unmap_failed
     mov     qword [rbx + CTX_ARENA_BASE], 0
     mov     qword [rbx + CTX_ARENA_SIZE], 0
+    jmp     .unmap_model
+.arena_unmap_failed:
+    mov     r12d, 1
+
 .unmap_model:
     mov     rdi, [rbx + CTX_MMAP_BASE]
     test    rdi, rdi
     jz      .done
     mov     rsi, [rbx + CTX_MMAP_SIZE]
     call    sys_munmap
+    test    rax, rax
+    js      .model_unmap_failed
     mov     qword [rbx + CTX_MMAP_BASE], 0
     mov     qword [rbx + CTX_MMAP_SIZE], 0
+    jmp     .done
+.model_unmap_failed:
+    mov     r12d, 1
 .done:
+    mov     eax, r12d                  ; caller may retry model_free when nonzero
+    add     rsp, 8
+    pop     r12
     pop     rbx
     ret
 

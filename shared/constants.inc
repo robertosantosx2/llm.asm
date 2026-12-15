@@ -163,4 +163,6 @@
 %define CTX_IDENTITY_VALID   464         ; uint64, published last after both artifact hashes succeed
 %define CTX_LAYOUT_FINGERPRINT 472       ; SHA-256 of model + adapter/layout + geometry (32 bytes)
 %define CTX_LAYOUT_VALID     504         ; uint64, published last after fingerprint succeeds
-%define CTX_SIZE             512
+%define CTX_KV_RETIRED_BASE  512         ; previous KV owner retained if post-publish munmap fails
+%define CTX_KV_RETIRED_SIZE  520
+%define CTX_SIZE             528
