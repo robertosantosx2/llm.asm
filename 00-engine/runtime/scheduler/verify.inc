@@ -1,7 +1,7 @@
 ; A verifier may stage KV beyond the committed cursor. Check the accepted
 ; range before publishing it for a scheduled slot. EDX=base, ECX=end.
 verify_window:
-    call row_addr
+    ABI_CALL row_addr
     cmp dword [rax+seq.active],0
     je .ok
     cmp edx,[rax+seq.prompt]
@@ -17,7 +17,7 @@ verify_window:
 
 ; RDI=arena, ESI=slot. Unscheduled rows have no admission to retire.
 retire_verified:
-    call row_addr
+    ABI_CALL row_addr
     mov ecx,[rax+seq.len]
     cmp ecx,[rax+seq.end]
     jb .done
@@ -55,7 +55,7 @@ sb_verify_tree:
     test r13,r13
     jz .bad
 .source:
-    call sb_length
+    ABI_CALL sb_length
     cmp r12d,eax
     ja .bad
     mov r9d,NO_PARENT
@@ -92,7 +92,7 @@ sb_verify_tree:
     mov [rsp+16],r9d
     mov esi,[rsp+12]
     mov rdi,rbx
-    call sb_length
+    ABI_CALL sb_length
     mov edx,[rsp+8]
     add rdx,r12
     cmp rax,rdx
@@ -108,11 +108,11 @@ sb_verify_tree:
     mov rdi,rbx
     mov esi,ebp
     mov edx,r14d
-    call sb_token
+    ABI_CALL sb_token
     mov [rsp+24],eax
     mov esi,[rsp+12]
     mov edx,r14d
-    call sb_token
+    ABI_CALL sb_token
     cmp eax,[rsp+24]
     jne .bad
     inc r14d
@@ -132,7 +132,7 @@ sb_verify_tree:
     dec r14d
     mov esi,[rsp+12]
     mov edx,r14d
-    call sb_token
+    ABI_CALL sb_token
     cmp eax,[rsp+24]
     jne .bad
     jmp .path
@@ -140,12 +140,12 @@ sb_verify_tree:
     mov esi,ebp
     mov edx,r12d
     mov ecx,[rsp+20]
-    call verify_window
+    ABI_CALL verify_window
     jc .bad
     mov edx,[rsp+12]
-    call sb_clone
+    ABI_CALL sb_clone
     mov esi,ebp
-    call retire_verified
+    ABI_CALL retire_verified
     mov r8,[rsp]
     mov edx,[rsp+8]
     mov [r8+verdict.accepted],edx
@@ -228,7 +228,7 @@ sb_verify_sample:
     cmp qword [rbx+sample_draft.random],0
     je .bad
 .shape:
-    call sb_length
+    ABI_CALL sb_length
     mov edx,[rsp+12]
     mov ecx,[rbx+sample_draft.count]
     add rdx,rcx
@@ -271,7 +271,7 @@ sb_verify_sample:
     mov esi,[rsp+8]
     mov edx,[rsp+12]
     add edx,r14d
-    call sb_token
+    ABI_CALL sb_token
     cmp rax,rbp
     jae .bad
     mov ecx,[r13+rax*4]
@@ -281,7 +281,7 @@ sb_verify_sample:
     cmp edx,ecx
     jae .accept
     mov [rsp+28],edx
-    call bounded_draw
+    ABI_CALL bounded_draw
     jc .random_fail
     cmp eax,[rsp+28]
     jae .residual
@@ -307,7 +307,7 @@ sb_verify_sample:
 .residual:
     mov ecx,[rsp+24]
 .sample:
-    call bounded_draw
+    ABI_CALL bounded_draw
     jc .random_fail
     xor ecx,ecx
 .pick:
@@ -329,11 +329,11 @@ sb_verify_sample:
     mov esi,[rsp+8]
     mov edx,[rsp+12]
     lea ecx,[rdx+r14]
-    call verify_window
+    ABI_CALL verify_window
     jc .bad
     mov edx,ecx
-    call sb_truncate
-    call retire_verified
+    ABI_CALL sb_truncate
+    ABI_CALL retire_verified
     mov r8,[rsp+16]
     mov [r8+verdict.accepted],r14d
     mov eax,[rsp+32]
