@@ -3,7 +3,7 @@
 sb_admit:
     cmp esi,[rdi+arena.slots]
     jae invalid
-    call row_addr
+    ABI_CALL row_addr
     cmp dword [rax+seq.active],0
     jne invalid
     cmp edx,[rax+seq.len]
@@ -50,7 +50,7 @@ sb_plan:
     jb .position
     xor r9d,r9d
 .position:
-    call row_addr
+    ABI_CALL row_addr
     cmp dword [rax+seq.active],0
     je .next
     mov ecx,[rax+seq.len]
@@ -104,7 +104,7 @@ sb_complete:
     mov esi,[r11+work.slot]
     cmp esi,[rdi+arena.slots]
     jae invalid
-    call row_addr
+    ABI_CALL row_addr
     cmp dword [rax+seq.active],0
     je invalid
     mov r9,[r11+work.version]
@@ -134,7 +134,7 @@ sb_complete:
     jae invalid
 .append:
     push rax
-    call sb_extend
+    ABI_CALL sb_extend
     pop rdx
     test rax,rax
     jnz .done
@@ -149,7 +149,7 @@ sb_complete:
 sb_release:
     cmp esi,[rdi+arena.slots]
     jae invalid
-    call row_addr
+    ABI_CALL row_addr
     mov dword [rax+seq.active],0
     inc qword [rax+seq.version]
     xor edx,edx
