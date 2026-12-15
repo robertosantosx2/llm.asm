@@ -5,6 +5,18 @@ default rel
 
 section .text
 
+%macro ABI_CALL 1
+    ; Preserve the caller's scratch register while aligning every call site.
+    push r11
+    mov r11, rsp
+    and rsp, -16
+    sub rsp, 16
+    mov [rsp], r11
+    call %1
+    mov rsp, [rsp]
+    pop r11
+%endmacro
+
 ; sb_create(blocks, slots, max_tokens, bytes_per_kv, cache_nodes) -> arena* or NULL
 sb_create:
     test edi,edi
@@ -142,7 +154,7 @@ node_addr:
     ret
 ; Internal: EDX = valid position. Return physical token index in RAX.
 physical_token:
-    call table_addr
+    ABI_CALL table_addr
     mov ecx,edx
     shr ecx,4
     mov eax,[rax+rcx*4]
@@ -153,29 +165,29 @@ physical_token:
 sb_length:
     cmp esi,[rdi+arena.slots]
     jae invalid
-    call row_addr
+    ABI_CALL row_addr
     mov eax,[rax+seq.len]
     ret
 sb_free_blocks:
     mov eax,[rdi+arena.nfree]
     ret
 sb_token:
-    call sb_length
+    ABI_CALL sb_length
     cmp edx,eax
     jae invalid
     cmp esi,[rdi+arena.slots]
     jae invalid
-    call physical_token
+    ABI_CALL physical_token
     mov r10,[rdi+arena.tokens]
     mov eax,[r10+rax*4]
     ret
 sb_kv:
-    call sb_length
+    ABI_CALL sb_length
     cmp edx,eax
     jae .bad
     cmp esi,[rdi+arena.slots]
     jae .bad
-    call physical_token
+    ABI_CALL physical_token
     mov ecx,[rdi+arena.stride]
     imul rax,rcx
     add rax,[rdi+arena.kv]
@@ -229,10 +241,10 @@ sb_extend:
     mov r12,rdx
     mov r13,rcx
     mov r14d,r8d
-    call row_addr
+    ABI_CALL row_addr
     mov rbp,rax
     mov r15d,[rax+seq.len]
-    call table_addr
+    ABI_CALL table_addr
     mov [rsp],rax
     lea rax,[r15+r14]
     mov ecx,[rbx+arena.limit]
@@ -263,7 +275,7 @@ sb_extend:
     jae .reserved
     mov rdi,rbx
     xor esi,esi
-    call evict_leaf
+    ABI_CALL evict_leaf
     test eax,eax
     jnz .space
     mov rax,SB_FULL
@@ -272,7 +284,7 @@ sb_extend:
     cmp dword [rsp+12],0
     je .loop
     mov rdi,rbx
-    call take
+    ABI_CALL take
     mov edx,r15d
     shr edx,4
     mov r10,[rsp]
@@ -297,7 +309,7 @@ sb_extend:
     rep movsb
     mov rdi,rbx
     mov eax,[rsp+16]
-    call drop
+    ABI_CALL drop
 .loop:
     mov edx,r15d
     shr edx,4
@@ -305,7 +317,7 @@ sb_extend:
     test r15b,15
     jnz .exists
     mov rdi,rbx
-    call take
+    ABI_CALL take
     mov [r9+rdx*4],eax
 .exists:
     mov eax,[r9+rdx*4]
@@ -357,7 +369,7 @@ sb_extend:
 sb_truncate:
     cmp esi,[rdi+arena.slots]
     jae invalid
-    call row_addr
+    ABI_CALL row_addr
     cmp edx,[rax+seq.len]
     ja invalid
     je .ok
@@ -368,14 +380,14 @@ sb_truncate:
     shr r8d,4
     lea r9d,[rdx+15]
     shr r9d,4
-    call table_addr
+    ABI_CALL table_addr
     mov r11,rax
 .loop:
     cmp r8d,r9d
     jbe .ok
     dec r8d
     mov eax,[r11+r8*4]
-    call drop
+    ABI_CALL drop
     jmp .loop
 .ok:
     xor eax,eax
@@ -396,7 +408,7 @@ sb_clone:
     mov ebp,edx
     mov r12d,ecx
     mov esi,ebp
-    call sb_length
+    ABI_CALL sb_length
     cmp r12d,eax
     ja .bad
     mov esi,ebx
@@ -405,14 +417,14 @@ sb_clone:
     je .trunc
     xor edx,edx
 .trunc:
-    call sb_truncate
+    ABI_CALL sb_truncate
     cmp ebx,ebp
     je .done
     mov esi,ebp
-    call table_addr
+    ABI_CALL table_addr
     mov r13,rax
     mov esi,ebx
-    call table_addr
+    ABI_CALL table_addr
     mov r11,rax
     lea r9d,[r12+15]
     shr r9d,4
@@ -421,12 +433,12 @@ sb_clone:
     cmp edx,r9d
     jae .length
     mov eax,[r13+rdx*4]
-    call retain
+    ABI_CALL retain
     mov [r11+rdx*4],eax
     inc edx
     jmp .copy
 .length:
-    call row_addr
+    ABI_CALL row_addr
     mov [rax+seq.len],r12d
     inc qword [rax+seq.version]
     xor eax,eax
