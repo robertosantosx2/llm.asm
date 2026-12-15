@@ -2,7 +2,9 @@
 import ctypes as C
 import itertools
 import random
+import re
 import sys
+from pathlib import Path
 from collections import Counter
 from contextlib import contextmanager
 from fractions import Fraction
@@ -541,7 +543,23 @@ def invalid_and_atomic():
         audit(a)
 
 
+
+def abi_callsite_audit():
+    """Every internal NASM call must pass through the stack-aligning ABI shim."""
+    root = Path(__file__).resolve().parent
+    for name in ("scheduler.asm", "radix.inc", "batch.inc", "verify.inc"):
+        source = (root / name).read_text()
+        if name == "scheduler.asm":
+            source = re.sub(r"(?ms)^%macro ABI_CALL 1\\n.*?^%endmacro\\n", "", source)
+        naked = [(i, line) for i, line in enumerate(source.splitlines(), 1)
+                 if re.match(r"^\\s*call\\s+", line, re.IGNORECASE)]
+        assert not naked, (name, naked)
+        assert "ABI_CALL " in source, name
+    print("PASS System V stack-aligned internal call-site audit")
+
+
 if __name__ == "__main__":
+    abi_callsite_audit()
     invalid_and_atomic()
     print("PASS invalid inputs and atomic rollback")
     radix_collisions()
