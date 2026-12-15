@@ -322,10 +322,11 @@ qwen3_publish_restore:
     jne     .old_owner_nonzero
     cmp     qword [rsp + 16], 0
     jne     .publish_bad
-    jmp     .publish_live
+    jmp     .old_owner_validated
 .old_owner_nonzero:
     cmp     qword [rsp + 16], 0
     je      .publish_bad
+.old_owner_validated:
 
     ; Reclaim a previously retired mapping before accepting another restore.
     ; If this still fails, leave the live session and candidate ownership alone.
