@@ -20,7 +20,7 @@ _start:
     jb      .fail_shutdown
     mov     [rel test_threads], rax
 
-    ; First generation: every index must be visited exactly once.
+    ; First generation: every worker must enter, and every index must be visited exactly once.
     lea     rdi, [rel test_callback]
     mov     esi, TEST_N
     call    tp_run
@@ -69,11 +69,22 @@ exit_process:
     ud2
 
 ; Verify no gaps, duplicates, invalid ranges, or out-of-range tids.
+; The callback barrier also requires every configured tid to participate.
 verify_hits:
     cmp     dword [rel test_bad], 0
     jne     .bad
     cmp     dword [rel test_calls], 0
     je      .bad
+    xor     ecx, ecx
+.verify_tid:
+    cmp     rcx, [rel test_threads]
+    jae     .verify_indices
+    lea     rdx, [rel test_tid_counts]
+    cmp     dword [rdx + rcx*4], 0
+    je      .bad
+    inc     rcx
+    jmp     .verify_tid
+.verify_indices:
     xor     ecx, ecx
 .loop:
     cmp     ecx, TEST_N
@@ -101,6 +112,19 @@ test_callback:
     lock inc dword [rel test_calls]
     lea     rax, [rel test_tid_counts]
     lock inc dword [rax + rdx*4]
+    ; Hold each thread at its first chunk until all tids have arrived.
+    ; This makes participation deterministic instead of scheduler-dependent.
+.wait_all_tids:
+    xor     r9d, r9d
+    lea     r10, [rel test_tid_counts]
+.check_tid:
+    cmp     r9, [rel test_threads]
+    jae     .all_tids_ready
+    cmp     dword [r10 + r9*4], 0
+    je      .wait_all_tids
+    inc     r9
+    jmp     .check_tid
+.all_tids_ready:
     lea     rax, [rel test_hits]
     mov     r8, rdi
 .loop:
