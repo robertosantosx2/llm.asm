@@ -434,6 +434,9 @@ model_init:
 ; ----------------------------------------------------------------------------
 model_free:
     push    rbx
+    push    r12
+    sub     rsp, 8                      ; keep 16-byte alignment before calls
+    xor     r12d, r12d                  ; aggregate munmap failure status
     lea     rbx, [rel g_ctx]
     ; Linux K/V mapping has independent ownership from the scratch arena.
     mov     rdi, [rbx + CTX_KV_MAPPING_BASE]
@@ -442,11 +445,14 @@ model_free:
     mov     rsi, [rbx + CTX_KV_MAPPING_SIZE]
     call    sys_munmap
     test    rax, rax
-    js      .unmap_arena             ; keep K/V owner and cache pointers
+    js      .kv_unmap_failed         ; keep K/V owner and cache pointers
     mov     qword [rbx + CTX_KV_MAPPING_BASE], 0
     mov     qword [rbx + CTX_KV_MAPPING_SIZE], 0
     mov     qword [rbx + CTX_BUF_K_CACHE], 0
     mov     qword [rbx + CTX_BUF_V_CACHE], 0
+    jmp     .unmap_arena
+.kv_unmap_failed:
+    mov     r12d, 1
 .unmap_arena:
     mov     rdi, [rbx + CTX_ARENA_BASE]
     test    rdi, rdi
@@ -454,9 +460,12 @@ model_free:
     mov     rsi, [rbx + CTX_ARENA_SIZE]
     call    sys_munmap
     test    rax, rax
-    js      .unmap_model             ; preserve arena owner for a later retry
+    js      .arena_unmap_failed      ; preserve arena owner for a later retry
     mov     qword [rbx + CTX_ARENA_BASE], 0
     mov     qword [rbx + CTX_ARENA_SIZE], 0
+    jmp     .unmap_model
+.arena_unmap_failed:
+    mov     r12d, 1
 .unmap_model:
     mov     rdi, [rbx + CTX_MMAP_BASE]
     test    rdi, rdi
@@ -464,10 +473,16 @@ model_free:
     mov     rsi, [rbx + CTX_MMAP_SIZE]
     call    sys_munmap
     test    rax, rax
-    js      .done
+    js      .model_unmap_failed
     mov     qword [rbx + CTX_MMAP_BASE], 0
     mov     qword [rbx + CTX_MMAP_SIZE], 0
+    jmp     .done
+.model_unmap_failed:
+    mov     r12d, 1
 .done:
+    mov     eax, r12d                ; nonzero if any owner remains mapped
+    add     rsp, 8
+    pop     r12
     pop     rbx
     ret
 
