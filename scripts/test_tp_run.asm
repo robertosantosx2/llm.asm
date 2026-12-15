@@ -115,15 +115,22 @@ test_callback:
     ; Hold each thread at its first chunk until all tids have arrived.
     ; This makes participation deterministic instead of scheduler-dependent.
 .wait_all_tids:
+    mov     r11d, 100000000          ; bounded wait: a broken dispatch must fail, not hang CI
+.retry_all_tids:
     xor     r9d, r9d
     lea     r10, [rel test_tid_counts]
 .check_tid:
     cmp     r9, [rel test_threads]
     jae     .all_tids_ready
     cmp     dword [r10 + r9*4], 0
-    je      .wait_all_tids
+    je      .retry_tids
     inc     r9
     jmp     .check_tid
+.retry_tids:
+    dec     r11d
+    jnz     .retry_all_tids
+    mov     dword [rel test_bad], 1
+    ret
 .all_tids_ready:
     lea     rax, [rel test_hits]
     mov     r8, rdi
