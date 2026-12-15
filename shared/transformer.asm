@@ -399,18 +399,30 @@ model_init:
     jz      .err_kv_model
     mov     rsi, [rbx + CTX_ARENA_SIZE]
     call    sys_munmap
+    test    rax, rax
+    js      .err_kv_model             ; preserve arena owner for model_free retry
     mov     qword [rbx + CTX_ARENA_BASE], 0
     mov     qword [rbx + CTX_ARENA_SIZE], 0
 .err_kv_model:
     mov     rdi, r15
     mov     rsi, r14
     call    sys_munmap
+    test    rax, rax
+    js      .err_kv_model_done
+    mov     qword [rbx + CTX_MMAP_BASE], 0
+    mov     qword [rbx + CTX_MMAP_SIZE], 0
+.err_kv_model_done:
     mov     rax, -5
     jmp     .ret
 .err_arena:
     mov     rdi, r15
     mov     rsi, r14
     call    sys_munmap
+    test    rax, rax
+    js      .err_arena_done
+    mov     qword [rbx + CTX_MMAP_BASE], 0
+    mov     qword [rbx + CTX_MMAP_SIZE], 0
+.err_arena_done:
     mov     rax, -4
     jmp     .ret
 .err_bad_hdr:
