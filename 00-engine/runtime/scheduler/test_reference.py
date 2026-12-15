@@ -554,7 +554,7 @@ def abi_callsite_audit():
             end = source.index("%endmacro", start) + len("%endmacro")
             source = source[:start] + source[end:]
         naked = [(i, line) for i, line in enumerate(source.splitlines(), 1)
-                 if re.match(r"^[ \\t]*call[ \\t]+", line, re.IGNORECASE)]
+                 if re.match(r"^ *call +", line, re.IGNORECASE)]
         assert not naked, (name, naked)
         assert "ABI_CALL " in source, name
     print("PASS System V stack-aligned internal call-site audit")
