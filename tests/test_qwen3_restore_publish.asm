@@ -309,6 +309,67 @@ _start:
     cmp     qword [rel munmap_calls], 4
     jne     .fail
 
+    ; If post-publish unmap fails, the old owner must remain reachable.
+    mov     dword [rel meta + 196], 1
+    lea     rax, [rel candidate_map1]
+    mov     [rel cfg + 0], rax
+    mov     [rel cfg + 16], rax
+    lea     rdx, [rax + 64]
+    mov     [rel cfg + 24], rdx
+    mov     qword [rel fail_unmap], 1
+    mov     byte [rel fail_code], 9
+    lea     rdi, [rel cfg]
+    call    qwen3_publish_restore
+    cmp     rax, 1
+    jne     .fail
+    lea     rax, [rel candidate_map1]
+    cmp     [rel g_ctx + CTX_KV_MAPPING_BASE], rax
+    jne     .fail
+    lea     rax, [rel candidate_map2]
+    cmp     [rel g_ctx + CTX_KV_RETIRED_BASE], rax
+    jne     .fail
+    cmp     qword [rel g_ctx + CTX_KV_RETIRED_SIZE], 128
+    jne     .fail
+    cmp     qword [rel munmap_calls], 5
+    jne     .fail
+
+    ; A second restore is refused while the retired owner still cannot be freed.
+    lea     rax, [rel candidate_map3]
+    mov     [rel cfg + 0], rax
+    mov     [rel cfg + 16], rax
+    lea     rdx, [rax + 64]
+    mov     [rel cfg + 24], rdx
+    mov     byte [rel fail_code], 10
+    lea     rdi, [rel cfg]
+    call    qwen3_publish_restore
+    cmp     rax, -16
+    jne     .fail
+    lea     rax, [rel candidate_map1]
+    cmp     [rel g_ctx + CTX_KV_MAPPING_BASE], rax
+    jne     .fail
+    lea     rax, [rel candidate_map2]
+    cmp     [rel g_ctx + CTX_KV_RETIRED_BASE], rax
+    jne     .fail
+    cmp     qword [rel munmap_calls], 6
+    jne     .fail
+
+    ; Once cleanup succeeds, the next publication can proceed and clears the retired owner.
+    mov     qword [rel fail_unmap], 0
+    mov     byte [rel fail_code], 11
+    lea     rdi, [rel cfg]
+    call    qwen3_publish_restore
+    test    rax, rax
+    jnz     .fail
+    lea     rax, [rel candidate_map3]
+    cmp     [rel g_ctx + CTX_KV_MAPPING_BASE], rax
+    jne     .fail
+    cmp     qword [rel g_ctx + CTX_KV_RETIRED_BASE], 0
+    jne     .fail
+    cmp     qword [rel g_ctx + CTX_KV_RETIRED_SIZE], 0
+    jne     .fail
+    cmp     qword [rel munmap_calls], 8
+    jne     .fail
+
     xor     edi, edi
     mov     eax, 60
     syscall
@@ -327,7 +388,12 @@ sys_munmap:
     inc     qword [rel munmap_calls]
     mov     [rel last_unmap_base], rdi
     mov     [rel last_unmap_size], rsi
+    cmp     qword [rel fail_unmap], 0
+    jne     .unmap_fail
     xor     eax, eax
+    ret
+.unmap_fail:
+    mov     rax, -5
     ret
 
 SECTION .bss
@@ -346,12 +412,15 @@ meta: resb 224
 munmap_calls: resq 1
 last_unmap_base: resq 1
 last_unmap_size: resq 1
+fail_unmap: resq 1
 alignb 4096
 old_map: resb 128
 alignb 4096
 candidate_map1: resb 128
 alignb 4096
 candidate_map2: resb 128
+alignb 4096
+candidate_map3: resb 128
 scratch_area: resb 64
 model_area: resb 256
 fail_code: resb 1
