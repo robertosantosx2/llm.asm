@@ -47,6 +47,7 @@ GLOBAL qwen3_publish_restore
 %define EINVAL 22
 %define ESTALE 116
 %define EOVERFLOW 75
+%define EBUSY 16
 %define META_BYTES 224
 %define META_MAGIC 0x314d533351564b46
 
@@ -309,6 +310,7 @@ qwen3_publish_restore:
     CHECK_NO_OVERLAP CTX_ARENA_BASE, CTX_ARENA_SIZE
     CHECK_NO_OVERLAP CTX_MMAP_BASE, CTX_MMAP_SIZE
     CHECK_NO_OVERLAP CTX_KV_MAPPING_BASE, CTX_KV_MAPPING_SIZE
+    CHECK_NO_OVERLAP CTX_KV_RETIRED_BASE, CTX_KV_RETIRED_SIZE
 
     ; Preserve old owner, then publish pointers and all mutable session state.
     mov     rax, [rbx + CTX_KV_MAPPING_BASE]
@@ -324,6 +326,24 @@ qwen3_publish_restore:
 .old_owner_nonzero:
     cmp     qword [rsp + 16], 0
     je      .publish_bad
+
+    ; Reclaim a previously retired mapping before accepting another restore.
+    ; If this still fails, leave the live session and candidate ownership alone.
+    mov     rdi, [rbx + CTX_KV_RETIRED_BASE]
+    mov     rsi, [rbx + CTX_KV_RETIRED_SIZE]
+    test    rdi, rdi
+    jz      .retired_empty
+    test    rsi, rsi
+    jz      .publish_bad
+    call    sys_munmap
+    test    rax, rax
+    js      .publish_busy
+    mov     qword [rbx + CTX_KV_RETIRED_BASE], 0
+    mov     qword [rbx + CTX_KV_RETIRED_SIZE], 0
+    jmp     .publish_live
+.retired_empty:
+    test    rsi, rsi
+    jnz     .publish_bad
 
 .publish_live:
     mov     [rbx + CTX_BUF_K_CACHE], r13
@@ -367,7 +387,12 @@ qwen3_publish_restore:
     xor     eax, eax
     jmp     .publish_return
 .publish_cleanup_warning:
-    mov     eax, 1                      ; published; old mapping leaked
+    ; Preserve ownership of the old mapping for model_free or the next restore.
+    mov     rax, [rsp + 8]
+    mov     [rbx + CTX_KV_RETIRED_BASE], rax
+    mov     rax, [rsp + 16]
+    mov     [rbx + CTX_KV_RETIRED_SIZE], rax
+    mov     eax, 1                      ; published; old mapping retained for retry
 
 .publish_return:
     add     rsp, 136
@@ -387,4 +412,7 @@ qwen3_publish_restore:
     jmp     .publish_return
 .publish_overflow:
     mov     rax, -EOVERFLOW
+    jmp     .publish_return
+.publish_busy:
+    mov     rax, -EBUSY
     jmp     .publish_return
