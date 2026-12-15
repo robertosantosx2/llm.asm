@@ -216,6 +216,9 @@ _start:
     cmp     qword [rel munmap_calls], 1
     jne     .fail
 
+    ; Restore the matching model identity before testing independent zero fields.
+    mov     byte [rel meta + 80], 0x22
+
     ; Session ID and generation must each be nonzero (not merely nonzero as a pair).
     mov     qword [rel meta + 24], 0
     mov     byte [rel fail_code], 12
