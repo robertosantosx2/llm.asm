@@ -415,6 +415,8 @@ model_init:
     mov     rax, -5
     jmp     .ret
 .err_arena:
+    ; The arena mmap itself failed, so clear its requested size (no owner exists).
+    mov     qword [rbx + CTX_ARENA_SIZE], 0
     mov     rdi, r15
     mov     rsi, r14
     call    sys_munmap
@@ -429,6 +431,12 @@ model_init:
     mov     rdi, r15
     mov     rsi, r14
     call    sys_munmap
+    test    rax, rax
+    jns     .err_bad_hdr_released
+    ; Keep the invalid model mapping owned so model_free can retry the release.
+    mov     [rbx + CTX_MMAP_BASE], r15
+    mov     [rbx + CTX_MMAP_SIZE], r14
+.err_bad_hdr_released:
     mov     rax, -3
     jmp     .ret
 %ifndef BARE_METAL
