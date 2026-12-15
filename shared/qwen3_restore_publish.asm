@@ -312,6 +312,39 @@ qwen3_publish_restore:
     CHECK_NO_OVERLAP CTX_KV_MAPPING_BASE, CTX_KV_MAPPING_SIZE
     CHECK_NO_OVERLAP CTX_KV_RETIRED_BASE, CTX_KV_RETIRED_SIZE
 
+    ; Active and retired owners must be valid, disjoint ranges themselves.
+    mov     rax, [rbx + CTX_KV_MAPPING_BASE]
+    mov     rcx, [rbx + CTX_KV_MAPPING_SIZE]
+    mov     rdx, [rbx + CTX_KV_RETIRED_BASE]
+    mov     rsi, [rbx + CTX_KV_RETIRED_SIZE]
+    test    rax, rax
+    jz      .active_owner_empty
+    test    rcx, rcx
+    jz      .publish_bad
+    test    rdx, rdx
+    jz      .owners_disjoint
+    test    rsi, rsi
+    jz      .publish_bad
+    mov     r8, rax
+    add     r8, rcx
+    jc      .publish_overflow
+    mov     r9, rdx
+    add     r9, rsi
+    jc      .publish_overflow
+    cmp     rax, r9
+    jae     .owners_disjoint
+    cmp     rdx, r8
+    jae     .owners_disjoint
+    jmp     .publish_bad
+.active_owner_empty:
+    test    rcx, rcx
+    jnz     .publish_bad
+    test    rdx, rdx
+    jz      .owners_disjoint
+    test    rsi, rsi
+    jz      .publish_bad
+.owners_disjoint:
+
     ; Preserve old owner, then publish pointers and all mutable session state.
     mov     rax, [rbx + CTX_KV_MAPPING_BASE]
     mov     [rsp + 8], rax
