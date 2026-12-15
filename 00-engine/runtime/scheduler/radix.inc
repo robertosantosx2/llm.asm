@@ -6,7 +6,7 @@
 ; -> EAX child (0 for miss), EDX matching token count on that edge.
 edge_compare:
     mov eax,esi
-    call node_addr
+    ABI_CALL node_addr
     mov r8d,[rax+radix.depth]
     mov r9d,[rax+radix.child]
     mov r11,rdx
@@ -14,7 +14,7 @@ edge_compare:
     test r9d,r9d
     jz .miss
     mov eax,r9d
-    call node_addr
+    ABI_CALL node_addr
     mov edx,[rax+radix.phys]
     shl edx,4
     mov esi,r8d
@@ -43,8 +43,8 @@ edge_compare:
     jmp .compare
 .hit:
     mov eax,r9d
-    call node_addr
-    call touch_node
+    ABI_CALL node_addr
+    ABI_CALL touch_node
     mov eax,r9d
     ret
 .miss:
@@ -67,7 +67,7 @@ touch_node:
 new_node:
     mov eax,[rdi+arena.node_top]
     mov r9d,eax
-    call node_addr
+    ABI_CALL node_addr
     mov r8d,[rax+radix.next]
     mov [rdi+arena.node_top],r8d
     dec dword [rdi+arena.node_free]
@@ -76,15 +76,15 @@ new_node:
     mov [rax+radix.depth],edx
     mov [rax+radix.phys],ecx
     mov dword [rax+radix.used],1
-    call touch_node
+    ABI_CALL touch_node
     mov r11,rax
     mov eax,esi
-    call node_addr
+    ABI_CALL node_addr
     mov r8d,[rax+radix.child]
     mov [r11+radix.next],r8d
     mov [rax+radix.child],r9d
     mov eax,ecx
-    call retain
+    ABI_CALL retain
     mov r10,[rdi+arena.cache_refs]
     inc dword [r10+rax*4]
     mov eax,r9d
@@ -93,16 +93,16 @@ new_node:
 ; Remove node ESI from parent's linked child list, preserving its subtree.
 unlink_node:
     mov eax,esi
-    call node_addr
+    ABI_CALL node_addr
     mov r8d,[rax+radix.next]
     mov eax,[rax+radix.parent]
-    call node_addr
+    ABI_CALL node_addr
     lea r10,[rax+radix.child]
 .search:
     mov eax,[r10]
     cmp eax,esi
     je .unlink
-    call node_addr
+    ABI_CALL node_addr
     lea r10,[rax+radix.next]
     jmp .search
 .unlink:
@@ -125,7 +125,7 @@ evict_leaf:
     cmp edx,ebp
     je .next
     mov eax,edx
-    call node_addr
+    ABI_CALL node_addr
     cmp dword [rax+radix.used],0
     je .next
     cmp dword [rax+radix.child],0
@@ -154,9 +154,9 @@ evict_leaf:
     test ebx,ebx
     jz .done
     mov esi,ebx
-    call unlink_node
+    ABI_CALL unlink_node
     mov eax,ebx
-    call node_addr
+    ABI_CALL node_addr
     mov dword [rax+radix.used],0
     mov ecx,[rdi+arena.node_top]
     mov [rax+radix.next],ecx
@@ -165,7 +165,7 @@ evict_leaf:
     mov eax,[rax+radix.phys]
     mov r10,[rdi+arena.cache_refs]
     dec dword [r10+rax*4]
-    call drop
+    ABI_CALL drop
 .done:
     xor eax,eax
     test ebx,ebx
@@ -180,7 +180,7 @@ sb_evict:
     mov ebx,[rdi+arena.nfree]
 .loop:
     xor esi,esi
-    call evict_leaf
+    ABI_CALL evict_leaf
     test eax,eax
     jz .done
     cmp ebx,[rdi+arena.nfree]
@@ -202,9 +202,9 @@ sb_publish:
     push r15
     sub rsp,24
     mov rbx,rdi
-    call row_addr
+    ABI_CALL row_addr
     mov r15d,[rax+seq.len]
-    call table_addr
+    ABI_CALL table_addr
     mov r12,rax
     xor r13d,r13d                 ; current parent
     xor r14d,r14d                 ; matched prefix length
@@ -225,12 +225,12 @@ sb_publish:
     sub ecx,r14d
     mov rdi,rbx
     mov esi,r13d
-    call edge_compare
+    ABI_CALL edge_compare
     test eax,eax
     jz .insert
     mov [rsp],eax                 ; matched child
     add r14d,edx
-    call node_addr
+    ABI_CALL node_addr
     cmp r14d,r15d                 ; may end in the middle of an existing edge
     je .done
     cmp r14d,[rax+radix.depth]
@@ -242,31 +242,31 @@ sb_publish:
     cmp dword [rbx+arena.node_free],0
     jne .split_room
     mov esi,[rsp]
-    call evict_leaf
+    ABI_CALL evict_leaf
     test eax,eax
     jz .done
 .split_room:
     mov esi,[rsp]
-    call unlink_node
+    ABI_CALL unlink_node
     mov eax,[rsp]
-    call node_addr
+    ABI_CALL node_addr
     mov ecx,[rax+radix.phys]
     mov edx,r14d
     mov esi,r13d
-    call new_node
+    ABI_CALL new_node
     mov r13d,eax
-    call node_addr
+    ABI_CALL node_addr
     mov edx,[rsp]
     mov [rax+radix.child],edx
     mov eax,edx
-    call node_addr
+    ABI_CALL node_addr
     mov [rax+radix.parent],r13d
     mov dword [rax+radix.next],0
 .insert:
     cmp dword [rbx+arena.node_free],0
     jne .room
     mov esi,r13d
-    call evict_leaf
+    ABI_CALL evict_leaf
     test eax,eax
     jz .done
 .room:
@@ -279,7 +279,7 @@ sb_publish:
     mov r14d,edx
     mov ecx,ebp
     mov esi,r13d
-    call new_node
+    ABI_CALL new_node
     mov r13d,eax
     jmp .walk
 .done:
@@ -305,7 +305,7 @@ sb_match:
     test rdx,rdx
     jz invalid
 .valid:
-    call row_addr
+    ABI_CALL row_addr
     cmp dword [rax+seq.len],0
     jne invalid
     push rbx
@@ -319,7 +319,7 @@ sb_match:
     mov rbx,rdi
     mov rbp,rdx
     mov r15d,ecx
-    call table_addr
+    ABI_CALL table_addr
     mov r12,rax
     xor r13d,r13d
     xor r14d,r14d
@@ -330,11 +330,11 @@ sb_match:
     sub ecx,r14d
     lea rdx,[rbp+r14*4]
     mov esi,r13d
-    call edge_compare
+    ABI_CALL edge_compare
     test eax,eax
     jz .done
     mov r13d,eax
-    call node_addr
+    ABI_CALL node_addr
     mov r11d,[rax+radix.phys]
     mov r9d,r14d
     shr r9d,4
@@ -343,15 +343,15 @@ sb_match:
     mov eax,[r12+r9*4]
     cmp eax,r11d
     je .advance
-    call drop
+    ABI_CALL drop
 .pin:
     mov eax,r11d
-    call retain
+    ABI_CALL retain
     mov [r12+r9*4],eax
 .advance:
     add r14d,edx
     mov eax,r13d
-    call node_addr
+    ABI_CALL node_addr
     cmp r14d,[rax+radix.depth]
     je .walk
 .done:
