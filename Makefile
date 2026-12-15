@@ -479,7 +479,7 @@ train-check: $(TRAIN_TARGET)
 	readelf -S $(TRAIN_TARGET)
 	wc -l $(P3_DIR)/*.asm $(P3_DIR)/*.inc
 
-check-all: check os-check train-check
+check-all: check os-check train-check test-tp-run
 
 # Compact Qwen3-8B shape/stride/untied-head contract; no large weights needed.
 qwen3-8b-check:
