@@ -76,6 +76,26 @@ model_init:
     sub     rsp, STAT_SIZE + 8          ; 6 pushes (48) + 152 + 8(ret) = 208 (16B aligned)
 
     lea     rbx, [rel g_ctx]
+
+    ; Refuse reinitialization while any mapping owner remains recorded.
+    ; In particular, never overwrite a KV owner retained after munmap failure.
+    cmp     qword [rbx + CTX_MMAP_BASE], 0
+    jne     .err_owned
+    cmp     qword [rbx + CTX_MMAP_SIZE], 0
+    jne     .err_owned
+    cmp     qword [rbx + CTX_ARENA_BASE], 0
+    jne     .err_owned
+    cmp     qword [rbx + CTX_ARENA_SIZE], 0
+    jne     .err_owned
+    cmp     qword [rbx + CTX_KV_MAPPING_BASE], 0
+    jne     .err_owned
+    cmp     qword [rbx + CTX_KV_MAPPING_SIZE], 0
+    jne     .err_owned
+    cmp     qword [rbx + CTX_KV_RETIRED_BASE], 0
+    jne     .err_owned
+    cmp     qword [rbx + CTX_KV_RETIRED_SIZE], 0
+    jne     .err_owned
+
 %ifdef BARE_METAL
     mov     r15, rdi                    ; base ptr in physical RAM
     mov     r14, rsi                    ; size
@@ -369,6 +389,9 @@ model_init:
     xor     eax, eax                    ; success!
     jmp     .ret
 
+.err_owned:
+    mov     rax, -16                    ; EBUSY: caller must finish model_free first
+    jmp     .ret
 .err_kv_arena:
     ; The scratch arena was already allocated; release it before the model map.
     mov     rdi, [rbx + CTX_ARENA_BASE]
