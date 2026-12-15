@@ -219,8 +219,9 @@ _start:
     ; Restore the matching model identity before testing independent zero fields.
     mov     byte [rel meta + 80], 0x22
 
-    ; Session ID and generation must each be nonzero (not merely nonzero as a pair).
+    ; The 128-bit session ID is one field: reject only when both halves are zero.
     mov     qword [rel meta + 24], 0
+    mov     qword [rel meta + 32], 0
     mov     byte [rel fail_code], 12
     lea     rdi, [rel cfg]
     call    qwen3_publish_restore
@@ -231,8 +232,10 @@ _start:
     cmp     qword [rel munmap_calls], 1
     jne     .fail
     mov     qword [rel meta + 24], 1
+    mov     qword [rel meta + 32], 2
 
-    mov     qword [rel meta + 32], 0
+    ; Generation is a separate u64 and must be nonzero.
+    mov     qword [rel meta + 40], 0
     mov     byte [rel fail_code], 13
     lea     rdi, [rel cfg]
     call    qwen3_publish_restore
@@ -242,7 +245,7 @@ _start:
     jne     .fail
     cmp     qword [rel munmap_calls], 1
     jne     .fail
-    mov     qword [rel meta + 32], 2
+    mov     qword [rel meta + 40], 1
 
     ; Invalid context position is also rejected before any publication.
     mov     byte [rel meta + 80], 0x22
