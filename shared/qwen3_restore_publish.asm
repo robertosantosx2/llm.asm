@@ -205,25 +205,29 @@ qwen3_publish_restore:
     jnz     .publish_bad
     mov     [rsp + 32], eax             ; session_flags
 
-    ; Temperature: finite, non-negative, and sampling_mode-consistent.
+    ; Temperature: preserve exact finite binary32 bits. The codec/runtime
+    ; contract treats every finite value <= 0 (including negative zero) as
+    ; greedy; only strictly positive values select sampling.
     mov     eax, [r12 + 188]
-    test    eax, 0x80000000
-    jnz     .publish_bad
     mov     edx, eax
     shr     edx, 23
     and     edx, 0xff
     cmp     edx, 0xff
-    je      .publish_bad
-    mov     [rsp + 36], eax             ; temperature bits
+    je      .publish_bad               ; reject NaN and infinities
+    mov     [rsp + 36], eax             ; retain the original bits unchanged
     mov     edx, [r12 + 196]
-    cmp     eax, 0
-    jne     .temp_sampling
-    test    edx, edx
-    jnz     .publish_bad
-    jmp     .temp_ok
-.temp_sampling:
+    mov     ecx, eax
+    and     ecx, 0x7fffffff             ; magnitude, so -0.0 is also zero
+    test    ecx, ecx
+    jz      .temp_greedy
+    test    eax, 0x80000000
+    jnz     .temp_greedy                ; finite negative => greedy
     cmp     edx, 1
     jne     .publish_bad
+    jmp     .temp_ok
+.temp_greedy:
+    test    edx, edx
+    jnz     .publish_bad
 .temp_ok:
 
     ; Top-p: finite and in (0,1].
