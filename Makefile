@@ -262,6 +262,20 @@ inference: $(TARGET)
 
 test-math: $(TEST)
 
+# Exercise tp_run callback partitioning, tid bounds and pool generation reuse.
+.PHONY: test-tp-run
+test-tp-run: $(BUILD)/test_tp_run
+	$(BUILD)/test_tp_run
+
+$(BUILD)/threads_tp_run_test.o: $(SHARED_DIR)/threads.asm $(SHARED_DIR)/constants.inc $(SHARED_DIR)/isa.inc $(SHARED_DIR)/sse2_compat.inc $(FAST_Q8_STAMP) | $(BUILD)
+	$(NASM) $(AFLAGS) $< -o $@
+
+$(BUILD)/test_tp_run.o: scripts/test_tp_run.asm $(SHARED_DIR)/constants.inc | $(BUILD)
+	$(NASM) -f elf64 -I$(SHARED_DIR)/ $< -o $@
+
+$(BUILD)/test_tp_run: $(BUILD)/threads_tp_run_test.o $(BUILD)/test_tp_run.o
+	$(LD) $(LDFLAGS) $^ -o $@
+
 $(BUILD):
 	mkdir -p $(BUILD)
 

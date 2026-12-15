@@ -350,6 +350,8 @@ jobs:
         run: make all
       - name: make check-all
         run: make check-all
+      - name: Thread-pool callback regression (partitioning and generation reuse)
+        run: make test-tp-run
       - name: Compare the BPE tree to the scan on hosted and OS tokenizer objects
         run: make bpe-check
       - name: Build Phase 6 (06-zero-app-os, pure NASM)

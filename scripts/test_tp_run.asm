@@ -1,0 +1,157 @@
+; Standalone regression test for the generic Linux thread-pool callback API.
+bits 64
+default rel
+%include "constants.inc"
+
+%define TEST_N 4096
+%define TEST_THREADS 4
+
+extern tp_init
+extern tp_run
+extern tp_shutdown
+
+global _start
+
+section .text
+_start:
+    mov     edi, TEST_THREADS
+    call    tp_init
+    cmp     rax, 2
+    jb      .fail_shutdown
+    mov     [rel test_threads], rax
+
+    ; First generation: every index must be visited exactly once.
+    lea     rdi, [rel test_callback]
+    mov     esi, TEST_N
+    call    tp_run
+    call    verify_hits
+    test    eax, eax
+    jnz     .fail_shutdown
+
+    ; Second generation checks that the pool can be reused.
+    lea     rdi, [rel test_hits]
+    xor     eax, eax
+    mov     ecx, TEST_N
+    rep     stosd
+    lea     rdi, [rel test_tid_counts]
+    xor     eax, eax
+    mov     ecx, 32
+    rep     stosd
+    mov     dword [rel test_calls], 0
+    mov     dword [rel test_bad], 0
+    lea     rdi, [rel test_callback]
+    mov     esi, TEST_N
+    call    tp_run
+    call    verify_hits
+    test    eax, eax
+    jnz     .fail_shutdown
+
+    ; An empty range must not invoke the callback.
+    mov     eax, [rel test_calls]
+    mov     [rel test_calls_before_empty], eax
+    lea     rdi, [rel test_callback]
+    xor     esi, esi
+    call    tp_run
+    mov     eax, [rel test_calls]
+    cmp     eax, [rel test_calls_before_empty]
+    jne     .fail_shutdown
+
+    call    tp_shutdown
+    xor     edi, edi
+    jmp     exit_process
+
+.fail_shutdown:
+    call    tp_shutdown
+    mov     edi, 1
+exit_process:
+    mov     eax, 60
+    syscall
+    ud2
+
+; Verify no gaps, duplicates, invalid ranges, or out-of-range tids.
+verify_hits:
+    cmp     dword [rel test_bad], 0
+    jne     .bad
+    cmp     dword [rel test_calls], 0
+    je      .bad
+    xor     ecx, ecx
+.loop:
+    cmp     ecx, TEST_N
+    jae     .ok
+    cmp     dword [rel test_hits + rcx*4], 1
+    jne     .bad
+    inc     ecx
+    jmp     .loop
+.ok:
+    xor     eax, eax
+    ret
+.bad:
+    mov     eax, 1
+    ret
+
+; void test_callback(uint64 i0, uint64 i1, uint64 tid)
+test_callback:
+    cmp     rdx, [rel test_threads]
+    jae     .invalid
+    cmp     rdi, rsi
+    jae     .invalid
+    cmp     rsi, TEST_N
+    ja      .invalid
+    lock inc dword [rel test_calls]
+    lock inc dword [rel test_tid_counts + rdx*4]
+    mov     r8, rdi
+.loop:
+    lock inc dword [rel test_hits + r8*4]
+    inc     r8
+    cmp     r8, rsi
+    jb      .loop
+    ret
+.invalid:
+    mov     dword [rel test_bad], 1
+    ret
+
+; Minimal dependencies needed to link the complete thread-pool object.
+; The test calls tp_init with an explicit count, so cgroup helpers are unused.
+sys_detect_cpus:
+    mov     eax, TEST_THREADS
+    ret
+
+sys_mmap_anon:
+    mov     rsi, rdi
+    xor     edi, edi
+    mov     edx, 3                  ; PROT_READ | PROT_WRITE
+    mov     r10d, 0x22              ; MAP_PRIVATE | MAP_ANONYMOUS
+    mov     r8, -1
+    xor     r9d, r9d
+    mov     eax, 9                  ; SYS_mmap
+    syscall
+    ret
+
+sys_openat_ro:
+    mov     rax, -1
+    ret
+sys_close:
+    xor     eax, eax
+    ret
+parse_u64:
+    xor     eax, eax
+    ret
+matmul_q8_0_range_any:
+    ret
+quantize_x_q8_0:
+    ret
+gqa_attn_range:
+    ret
+
+section .data
+align 8
+q8b_n: dq 0
+
+section .bss
+alignb 64
+test_threads: resq 1
+test_calls: resd 1
+test_calls_before_empty: resd 1
+test_bad: resd 1
+test_tid_counts: resd 32
+test_hits: resd TEST_N
