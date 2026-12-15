@@ -78,7 +78,8 @@ verify_hits:
 .loop:
     cmp     ecx, TEST_N
     jae     .ok
-    cmp     dword [rel test_hits + rcx*4], 1
+    lea     rdx, [rel test_hits]
+    cmp     dword [rdx + rcx*4], 1
     jne     .bad
     inc     ecx
     jmp     .loop
@@ -98,10 +99,12 @@ test_callback:
     cmp     rsi, TEST_N
     ja      .invalid
     lock inc dword [rel test_calls]
-    lock inc dword [rel test_tid_counts + rdx*4]
+    lea     rax, [rel test_tid_counts]
+    lock inc dword [rax + rdx*4]
+    lea     rax, [rel test_hits]
     mov     r8, rdi
 .loop:
-    lock inc dword [rel test_hits + r8*4]
+    lock inc dword [rax + r8*4]
     inc     r8
     cmp     r8, rsi
     jb      .loop
