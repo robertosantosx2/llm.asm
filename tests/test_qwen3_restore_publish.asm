@@ -216,6 +216,31 @@ _start:
     cmp     qword [rel munmap_calls], 1
     jne     .fail
 
+    ; Session ID and generation must each be nonzero (not merely nonzero as a pair).
+    mov     qword [rel meta + 24], 0
+    mov     byte [rel fail_code], 12
+    lea     rdi, [rel cfg]
+    call    qwen3_publish_restore
+    cmp     rax, -22
+    jne     .fail
+    cmp     qword [rel g_chat_pos], 77
+    jne     .fail
+    cmp     qword [rel munmap_calls], 1
+    jne     .fail
+    mov     qword [rel meta + 24], 1
+
+    mov     qword [rel meta + 32], 0
+    mov     byte [rel fail_code], 13
+    lea     rdi, [rel cfg]
+    call    qwen3_publish_restore
+    cmp     rax, -22
+    jne     .fail
+    cmp     qword [rel g_chat_pos], 77
+    jne     .fail
+    cmp     qword [rel munmap_calls], 1
+    jne     .fail
+    mov     qword [rel meta + 32], 2
+
     ; Invalid context position is also rejected before any publication.
     mov     byte [rel meta + 80], 0x22
     mov     dword [rel meta + 176], 2
