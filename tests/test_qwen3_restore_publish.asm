@@ -242,6 +242,73 @@ _start:
     cmp     qword [rel munmap_calls], 1
     jne     .fail
 
+    ; The metadata codec preserves -0.0 as greedy; publication must do so too.
+    mov     dword [rel meta + 180], 4
+    mov     dword [rel meta + 188], 0x80000000
+    mov     dword [rel meta + 196], 0
+    lea     rax, [rel candidate_map2]
+    mov     [rel cfg + 0], rax
+    mov     [rel cfg + 16], rax
+    lea     rdx, [rax + 64]
+    mov     [rel cfg + 24], rdx
+    mov     byte [rel fail_code], 5
+    lea     rdi, [rel cfg]
+    call    qwen3_publish_restore
+    test    rax, rax
+    jnz     .fail
+    cmp     dword [rel opt_temp], 0x80000000
+    jne     .fail
+    cmp     qword [rel munmap_calls], 2
+    jne     .fail
+
+    ; Finite negative temperature is also greedy and must retain exact bits.
+    mov     dword [rel meta + 188], 0xbfc00000
+    lea     rax, [rel candidate_map1]
+    mov     [rel cfg + 0], rax
+    mov     [rel cfg + 16], rax
+    lea     rdx, [rax + 64]
+    mov     [rel cfg + 24], rdx
+    mov     byte [rel fail_code], 6
+    lea     rdi, [rel cfg]
+    call    qwen3_publish_restore
+    test    rax, rax
+    jnz     .fail
+    cmp     dword [rel opt_temp], 0xbfc00000
+    jne     .fail
+    cmp     qword [rel munmap_calls], 3
+    jne     .fail
+
+    ; Positive temperature remains sampling and is restored bit-exactly.
+    mov     dword [rel meta + 188], 0x3f000000
+    mov     dword [rel meta + 196], 1
+    lea     rax, [rel candidate_map2]
+    mov     [rel cfg + 0], rax
+    mov     [rel cfg + 16], rax
+    lea     rdx, [rax + 64]
+    mov     [rel cfg + 24], rdx
+    mov     byte [rel fail_code], 7
+    lea     rdi, [rel cfg]
+    call    qwen3_publish_restore
+    test    rax, rax
+    jnz     .fail
+    cmp     dword [rel opt_temp], 0x3f000000
+    jne     .fail
+    cmp     qword [rel munmap_calls], 4
+    jne     .fail
+
+    ; A positive temperature with greedy mode is rejected without publication.
+    mov     dword [rel meta + 196], 0
+    mov     qword [rel g_chat_pos], 77
+    mov     byte [rel fail_code], 8
+    lea     rdi, [rel cfg]
+    call    qwen3_publish_restore
+    cmp     rax, -22
+    jne     .fail
+    cmp     qword [rel g_chat_pos], 77
+    jne     .fail
+    cmp     qword [rel munmap_calls], 4
+    jne     .fail
+
     xor     edi, edi
     mov     eax, 60
     syscall
