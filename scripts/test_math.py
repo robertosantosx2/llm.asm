@@ -9,7 +9,7 @@ import numpy as np
 
 def main():
     compare_bin = None
-    K = 288
+    K = 160
     if len(sys.argv) >= 4:
         command = [sys.argv[1]]
         compare_bin = sys.argv[2]

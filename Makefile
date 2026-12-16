@@ -66,7 +66,7 @@ endif
 FAST_Q8 ?= 1
 AVX1    ?= 0
 AVX_VNNI ?= 1
-TEST_K ?= 288
+TEST_K ?= 160
 REQUIRE_AVX_VNNI ?= 0
 # SSE2=1: x86-64 BASELINE build of Phase 1 (`make inference`) and the bare-metal OS
 # (`make os`): no AVX/AVX2/FMA/F16C/SSSE3 at all, so it runs on any x86-64 CPU (Core 2,

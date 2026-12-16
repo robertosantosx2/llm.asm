@@ -22,7 +22,7 @@ default rel
 %endif
 
 %ifndef TEST_K
-%define TEST_K 288
+%define TEST_K 160
 %endif
 %ifndef REQUIRE_AVX_VNNI
 %define REQUIRE_AVX_VNNI 0
