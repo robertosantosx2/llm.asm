@@ -139,7 +139,8 @@ sb_kv_layout_offset:
 
     ; head_dim_index * element_bytes
     mov eax,r15d
-    mul qword [rbx+kv_layout.element_bytes]
+    mov ecx,[rbx+kv_layout.element_bytes]
+    mul rcx
     test rdx,rdx
     jnz .overflow_saved
     add r10,rax
