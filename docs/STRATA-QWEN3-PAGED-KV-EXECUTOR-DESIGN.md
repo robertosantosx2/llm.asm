@@ -86,6 +86,39 @@ A scheduler row is a reservation, not proof of completion. The executor must:
 
 The initial executor can execute rows serially while proving correctness. Parallel execution and continuous batching are later optimization steps.
 
+
+### Concrete page layout proposal for Qwen3
+
+The first implementation should not use one opaque all-layers-per-token record. Add a separate, additive structured-KV mode while preserving the existing opaque-record ABI unchanged.
+
+For Qwen3-0.6B, the source geometry is 28 layers, 8 KV heads, 128 FP32 elements per head, and 16 tokens per scheduler page. The proposed physical layout is two page pools (K and V), each indexed as:
+
+`[physical_page][layer][kv_head][token_in_page][head_dim]`
+
+Within one page/layer/KV-head, the 16 token vectors are contiguous. This matches the current FAST_Q8 head-major traversal locally, with the difference that logical sequence positions resolve through the slot's page table rather than a single max-sequence stride.
+
+For this geometry:
+- bytes per K or V page = `28 * 8 * 16 * 128 * 4 = 1,835,008` bytes;
+- combined K+V per page = `3,670,016` bytes (3.5 MiB);
+- 128 pages (2,048 token positions) = `469,762,048` bytes (448 MiB) combined, matching the current contiguous K+V cache payload before metadata/alignment.
+
+Proposed additive API shape (names are design placeholders, not an implemented ABI):
+
+```text
+sb_create_paged_kv(blocks, slots, max_tokens,
+                   n_layers, n_kv_heads, head_dim, element_bytes,
+                   cache_nodes) -> arena*
+sb_kv_page(arena, slot, layer, kv_head, is_v, logical_page)
+    -> borrowed read-only pointer to 16 head_dim vectors
+sb_complete_paged(arena, work, token_ids, k_stage, v_stage) -> status
+```
+
+The staging input is token-major for the work row, with each token containing all layers and KV heads in a documented canonical order. Completion scatters the staged K/V vectors into their page-local layer/head planes, updates token IDs, and publishes the new logical length only after all copies succeed. A failed completion must leave the row retryable and the slot's committed length unchanged. Page COW copies both K and V planes as one atomic page ownership operation.
+
+The attention path should process the logical sequence page by page. It can write scores into the existing per-head score buffer using each page's K span, apply one softmax over the full valid logical range (not one softmax per page), then accumulate V spans using those global probabilities. A future optimized kernel may use online-softmax merging, but it must be differential-tested against the two-pass reference first. Never concatenate pages into a hidden contiguous shadow cache in the production paged path.
+
+This proposal makes the current memory footprint explicit and keeps the existing Qwen3 per-head vector access contiguous inside each page. It still requires a native page-span implementation, COW tests, and measured attention-kernel performance before adoption.
+
 ## Proposed implementation sequence
 
 1. **ABI/layout proposal:** add a versioned scheduler KV-layout contract and page-span API with native unit tests. No changes to Qwen3 inference.
