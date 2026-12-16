@@ -11,9 +11,14 @@ def main():
     compare_bin = None
     K = 160
     if len(sys.argv) >= 4:
-        command = [sys.argv[1]]
-        compare_bin = sys.argv[2]
-        K = int(sys.argv[3])
+        try:
+            candidate_k = int(sys.argv[3])
+        except ValueError:
+            command = sys.argv[1:]
+        else:
+            command = [sys.argv[1]]
+            compare_bin = sys.argv[2]
+            K = candidate_k
     else:
         command = sys.argv[1:] or ["build/test_math"]
     if K <= 0 or K % 32:
