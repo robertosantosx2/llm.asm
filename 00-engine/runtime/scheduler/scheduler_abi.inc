@@ -7,6 +7,7 @@
 %define SB_INVALID -1
 %define SB_FULL    -2
 %define SB_RANDOM  -3
+%define SB_OVERFLOW -4
 %define SB_PREFILL 1
 %define SB_DECODE  2
 
