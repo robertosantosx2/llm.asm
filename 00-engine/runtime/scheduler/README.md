@@ -64,3 +64,17 @@ The rig run used Linux x86-64, NASM 2.15.05, GNU ld 2.38 and Python 3.10.12. Bot
 | Sampled differential | 2,000 seeded chains against a Python integer sampler, invalid inputs, exhausted randomness and an exhaustive rational probability check over a four-token vocabulary |
 
 The harness also stages speculative work while a second slot is prefilling, checks stale completions, rejects a branch beyond its decode budget and observes automatic retirement at the exact limit.
+
+## Bounded page-major span resolver
+
+`sb_kv_span(layout, request, out)` resolves one read-only span for a logical token position. The request supplies the logical sequence length and position, layer, KV head, K/V plane, logical-to-physical page map, physical page count and per-physical-page lifetime generations. The result is a descriptor containing the logical start, bounded token count, physical page ID, generation, pool-relative byte offset, byte length and selected plane.
+
+A result never crosses a 16-token physical-page boundary and is clipped to the logical sequence length, including a partial final page. The resolver validates coordinates, mapping presence, physical-page bounds, nonzero lifetime generation and checked byte arithmetic. It writes the output descriptor only after all checks pass. The page map and generation array are borrowed read-only inputs; the resolver does not allocate storage, return a pointer, retain a page or extend the borrow lifetime. The caller must enforce the single-owner synchronous borrow rule from the layout contract.
+
+Run the standalone span regression with:
+
+```sh
+make test-kv-span
+```
+
+This helper resolves descriptors over an externally owned mapping; it is not yet a physical page allocator or a complete KV storage owner. Page allocation/reuse, generation advancement, transactional writes and COW remain separate work.
