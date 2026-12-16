@@ -20,12 +20,17 @@ sb_kv_layout_init:
     test r8d,r8d
     jz .invalid
     push rbx
+    push r12
+    push r13
     mov rbx,rdi
     mov r10d,esi
     mov r11d,edx
+    mov r12d,ecx
+    mov r13d,r8d
 
     ; head_dim_bytes = head_dim * element_bytes
-    mov eax,ecx
+    mov eax,r12d
+    mov r8d,r13d
     mul r8
     test rdx,rdx
     jnz .overflow
@@ -51,16 +56,20 @@ sb_kv_layout_init:
 
     mov [rbx+kv_layout.layers],r10d
     mov [rbx+kv_layout.heads],r11d
-    mov [rbx+kv_layout.head_dim],ecx
-    mov [rbx+kv_layout.element_bytes],r8d
+    mov [rbx+kv_layout.head_dim],r12d
+    mov [rbx+kv_layout.element_bytes],r13d
     mov [rbx+kv_layout.page_bytes],rax
     mov [rbx+kv_layout.layer_bytes],rcx
     mov [rbx+kv_layout.head_bytes],rsi
     mov [rbx+kv_layout.token_bytes],r9
     xor eax,eax
+    pop r13
+    pop r12
     pop rbx
     ret
 .overflow:
+    pop r13
+    pop r12
     pop rbx
     mov rax,SB_FULL
     ret
