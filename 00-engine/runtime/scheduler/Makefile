@@ -2,8 +2,8 @@ NASM ?= nasm
 LD ?= ld
 BUILD := build
 ASMFLAGS := -Werror -f elf64 -I./
-.PHONY: all test test-kv-layout
-all: $(BUILD)/test-native $(BUILD)/test-kv-layout $(BUILD)/libscheduler.so
+.PHONY: all test test-kv-layout test-kv-span
+all: $(BUILD)/test-native $(BUILD)/test-kv-layout $(BUILD)/test-kv-span $(BUILD)/libscheduler.so
 
 $(BUILD):
 	mkdir -p $@
@@ -14,7 +14,7 @@ $(BUILD)/scheduler.o: scheduler.asm scheduler_abi.inc radix.inc batch.inc verify
 $(BUILD)/kv_layout.o: kv_layout.asm scheduler_abi.inc | $(BUILD)
 	$(NASM) $(ASMFLAGS) -o $@ $<
 
-$(BUILD)/test_kv_layout.o: test_kv_layout.asm scheduler_abi.inc | $(BUILD)
+$(BUILD)/kv_span.o: kv_span.asm scheduler_abi.inc | $(BUILD)\n\t$(NASM) $(ASMFLAGS) -o $@ $<\n\n$(BUILD)/test_kv_span.o: test_kv_span.asm scheduler_abi.inc | $(BUILD)\n\t$(NASM) $(ASMFLAGS) -o $@ $<\n\n$(BUILD)/test-kv-span: $(BUILD)/kv_layout.o $(BUILD)/kv_span.o $(BUILD)/test_kv_span.o\n\t$(LD) -static -nostdlib -z noexecstack -o $@ $^\n\n test-kv-span: $(BUILD)/test-kv-span\n\n$(BUILD)/test_kv_layout.o: test_kv_layout.asm scheduler_abi.inc | $(BUILD)
 	$(NASM) $(ASMFLAGS) -o $@ $<
 
 $(BUILD)/test-kv-layout: $(BUILD)/kv_layout.o $(BUILD)/test_kv_layout.o
