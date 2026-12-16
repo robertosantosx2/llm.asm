@@ -94,6 +94,17 @@ _start:
     cmp rax,SB_INVALID
     jne .fail
 
+    ; A physical-page multiplication that exceeds u64 must fail closed.
+    lea rdi,[rel layout]
+    mov rsi,-1
+    xor edx,edx
+    xor ecx,ecx
+    xor r8d,r8d
+    xor r9d,r9d
+    call sb_kv_layout_offset
+    cmp rax,SB_FULL
+    jne .fail
+
     ; Reject zero geometry and detect overflow before publishing a layout.
     lea rdi,[rel layout]
     xor esi,esi
