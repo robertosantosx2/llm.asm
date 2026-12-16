@@ -7,6 +7,7 @@
 %define SB_INVALID -1
 %define SB_FULL    -2
 %define SB_RANDOM  -3
+%define SB_OVERFLOW -4
 %define SB_PREFILL 1
 %define SB_DECODE  2
 
@@ -35,7 +36,21 @@
 SB_DECL sb_create, sb_destroy, sb_extend, sb_truncate, sb_clone, sb_length
 SB_DECL sb_token, sb_kv, sb_free_blocks, sb_publish, sb_match, sb_evict
 SB_DECL sb_admit, sb_plan, sb_complete, sb_release, sb_verify_tree, sb_verify_sample
+SB_DECL sb_kv_layout_init, sb_kv_layout_offset
 %undef SB_DECL
+
+; Additive page-major structured-KV geometry. K and V use separate pools.
+; Layout order: [physical_page][layer][kv_head][token_in_page][head_dim].
+struc kv_layout
+ .layers:       resd 1
+ .heads:        resd 1
+ .head_dim:     resd 1
+ .element_bytes:resd 1
+ .page_bytes:   resq 1
+ .layer_bytes:  resq 1
+ .head_bytes:   resq 1
+ .token_bytes:  resq 1
+endstruc
 
 struc arena
  .bytes:    resq 1

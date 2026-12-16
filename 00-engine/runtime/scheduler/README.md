@@ -17,6 +17,20 @@ Call `sb_create(blocks, slots, max_tokens, kv_bytes_per_token, cache_nodes)` onc
 - `sb_publish` inserts compressed token edges, splitting at the first mismatching token and at page boundaries. It returns the number of prefix tokens retained, including a partial prefix if all eligible cache nodes are occupied. `sb_match` pins the longest cached prefix in an empty destination, including a match that ends inside an edge. Each slot holds one reference per logical page, regardless of how many radix edges span it.
 - Allocation pressure and `sb_evict` trim unpinned radix leaves, retaining ancestors needed by surviving paths. Candidates are ordered by the physical page's last use, then by edge recency when several edges share that page. Eviction scans the bounded node array. A hit walks sibling edges and compares token IDs directly. Setting the node count to zero disables the cache.
 
+## Structured page-major KV layout primitive
+
+The additive `sb_kv_layout_init` / `sb_kv_layout_offset` helpers define and validate the geometry used by a future structured-KV executor. The order is `[physical_page][layer][kv_head][token_in_page][head_dim]`; K and V are separate pools, and each page contains 16 tokens. The existing opaque per-token `sb_create` / `sb_kv` ABI is unchanged.
+
+The initializer computes checked byte strides for one head vector, one 16-token head span, one layer and one complete page. The offset helper validates every coordinate and checked-multiplies/adds the page, layer, head, token and element contributions. It returns an offset relative to the selected K or V pool base; it does not allocate memory, expose pointers, alter scheduler ownership, or connect transformer attention.
+
+Run the standalone native geometry regression with:
+
+```sh
+make test-kv-layout
+```
+
+This is a layout-arithmetic primitive only. A paged storage owner, page-span lifetime API, transactional token staging/commit, attention traversal and contiguous-vs-paged logit parity remain subsequent work.
+
 ## Scheduling
 
 1. Restore any matching prefix into an empty slot. Call `sb_admit` with the absolute prompt length and the number of decode forwards to schedule.
