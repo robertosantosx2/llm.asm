@@ -2,7 +2,7 @@ NASM ?= nasm
 LD ?= ld
 BUILD := build
 ASMFLAGS := -Werror -f elf64 -I./
-.PHONY: all test
+.PHONY: all test test-kv-layout
 all: $(BUILD)/test-native $(BUILD)/test-kv-layout $(BUILD)/libscheduler.so
 
 $(BUILD):
@@ -19,6 +19,8 @@ $(BUILD)/test_kv_layout.o: test_kv_layout.asm scheduler_abi.inc | $(BUILD)
 
 $(BUILD)/test-kv-layout: $(BUILD)/kv_layout.o $(BUILD)/test_kv_layout.o
 	$(LD) -static -nostdlib -z noexecstack -o $@ $^
+
+test-kv-layout: $(BUILD)/test-kv-layout
 
 $(BUILD)/native.o: test_native.asm scheduler_abi.inc | $(BUILD)
 	$(NASM) $(ASMFLAGS) -o $@ $<
