@@ -32,11 +32,38 @@
 %define SB_DECL global
 %else
 %define SB_DECL extern
+ 
+; Request for one bounded logical page span. page_map contains one u32 physical
+; page ID per logical page; page_generations contains one u64 lifetime generation
+; per physical page. NO_PARENT marks an unmapped logical page.
+struc kv_span_request
+ .logical_len:       resd 1
+ .logical_start:     resd 1
+ .layer:             resd 1
+ .head:              resd 1
+ .plane:             resd 1       ; 0 = K pool, 1 = V pool
+ .physical_pages:    resd 1
+ .page_map:          resq 1       ; borrowed const u32[ceil(logical_len / 16)]
+ .page_generations:  resq 1       ; borrowed const u64[physical_pages]
+endstruc
+
+; Read-only span descriptor. byte_offset is relative to the selected K or V
+; pool base. The descriptor contains no pointer and acquires no page reference.
+struc kv_span
+ .logical_start:     resd 1
+ .token_count:       resd 1
+ .physical_page:     resd 1
+ .plane:             resd 1
+ .generation:        resq 1
+ .byte_offset:       resq 1
+ .byte_length:       resq 1
+endstruc
+
 %endif
 SB_DECL sb_create, sb_destroy, sb_extend, sb_truncate, sb_clone, sb_length
 SB_DECL sb_token, sb_kv, sb_free_blocks, sb_publish, sb_match, sb_evict
 SB_DECL sb_admit, sb_plan, sb_complete, sb_release, sb_verify_tree, sb_verify_sample
-SB_DECL sb_kv_layout_init, sb_kv_layout_offset
+SB_DECL sb_kv_layout_init, sb_kv_layout_offset, sb_kv_span
 %undef SB_DECL
 
 ; Additive page-major structured-KV geometry. K and V use separate pools.
