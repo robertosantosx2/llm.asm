@@ -14,7 +14,18 @@ $(BUILD)/scheduler.o: scheduler.asm scheduler_abi.inc radix.inc batch.inc verify
 $(BUILD)/kv_layout.o: kv_layout.asm scheduler_abi.inc | $(BUILD)
 	$(NASM) $(ASMFLAGS) -o $@ $<
 
-$(BUILD)/kv_span.o: kv_span.asm scheduler_abi.inc | $(BUILD)\n\t$(NASM) $(ASMFLAGS) -o $@ $<\n\n$(BUILD)/test_kv_span.o: test_kv_span.asm scheduler_abi.inc | $(BUILD)\n\t$(NASM) $(ASMFLAGS) -o $@ $<\n\n$(BUILD)/test-kv-span: $(BUILD)/kv_layout.o $(BUILD)/kv_span.o $(BUILD)/test_kv_span.o\n\t$(LD) -static -nostdlib -z noexecstack -o $@ $^\n\n test-kv-span: $(BUILD)/test-kv-span\n\n$(BUILD)/test_kv_layout.o: test_kv_layout.asm scheduler_abi.inc | $(BUILD)
+$(BUILD)/kv_span.o: kv_span.asm scheduler_abi.inc | $(BUILD)
+	$(NASM) $(ASMFLAGS) -o $@ $<
+
+$(BUILD)/test_kv_span.o: test_kv_span.asm scheduler_abi.inc | $(BUILD)
+	$(NASM) $(ASMFLAGS) -o $@ $<
+
+$(BUILD)/test-kv-span: $(BUILD)/kv_layout.o $(BUILD)/kv_span.o $(BUILD)/test_kv_span.o
+	$(LD) -static -nostdlib -z noexecstack -o $@ $^
+
+test-kv-span: $(BUILD)/test-kv-span
+
+$(BUILD)/test_kv_layout.o: test_kv_layout.asm scheduler_abi.inc | $(BUILD)
 	$(NASM) $(ASMFLAGS) -o $@ $<
 
 $(BUILD)/test-kv-layout: $(BUILD)/kv_layout.o $(BUILD)/test_kv_layout.o
@@ -34,5 +45,6 @@ $(BUILD)/libscheduler.so: $(BUILD)/scheduler.o
 test: all
 	$(BUILD)/test-native
 	$(BUILD)/test-kv-layout
+	$(BUILD)/test-kv-span
 	python3 test_reference.py $(BUILD)/libscheduler.so
 	python3 -c "import subprocess; files=['$(BUILD)/test-native','$(BUILD)/libscheduler.so']; assert all(any('GNU_STACK' in line and ' RW ' in line for line in subprocess.check_output(['readelf','-lW', f],text=True).splitlines()) for f in files)"
