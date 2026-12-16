@@ -34,6 +34,8 @@ jobs:
         run: make all
       - name: make check-all
         run: make check-all
+      - name: Test isolated paged KV scheduler
+        run: make -C 00-engine/runtime/scheduler test
       - name: Kernel is a valid Multiboot 1 image
         run: |
           sudo apt-get install -y --no-install-recommends grub-common
