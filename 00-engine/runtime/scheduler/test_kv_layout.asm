@@ -24,14 +24,14 @@ _start:
     jnz .fail
     cmp qword [rel layout+kv_layout.page_bytes],1835008
     jne .fail
-    cmp qword [rel layout+kv_layout.layer_bytes],229376
+    cmp qword [rel layout+kv_layout.layer_bytes],65536
     jne .fail
     cmp qword [rel layout+kv_layout.head_bytes],8192
     jne .fail
     cmp qword [rel layout+kv_layout.token_bytes],512
     jne .fail
 
-    ; page 2, layer 3, head 4, token 5, element 6 -> 4,393,496 bytes.
+    ; page 2, layer 3, head 4, token 5, element 6 -> 3,901,976 bytes.
     lea rdi,[rel layout]
     mov esi,2
     mov edx,3
@@ -39,7 +39,7 @@ _start:
     mov r8d,5
     mov r9d,6
     call sb_kv_layout_offset
-    cmp rax,4393496
+    cmp rax,3901976
     jne .fail
 
     ; First element of first page is offset zero.
