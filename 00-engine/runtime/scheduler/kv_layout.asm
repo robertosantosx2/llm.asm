@@ -36,7 +36,11 @@ sb_kv_layout_init:
     jnz .overflow
     mov r9,rax
 
-    ; token_bytes = 16 * head_dim_bytes
+    ; token_bytes = 16 * head_dim_bytes (check all four high bits).
+    mov rdx,rax
+    shr rdx,60
+    test rdx,rdx
+    jnz .overflow
     shl rax,4
     jc .overflow
     mov rsi,rax
