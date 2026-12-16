@@ -276,13 +276,22 @@ model_init:
     ALLOC_BUF CTX_BUF_PROMPT, MAX_PROMPT_TOKENS * 4
     ALLOC_BUF CTX_BUF_GEN,    MAX_GEN_TOKENS * 4
 
-    ; KV-cache: each is n_layers * max_seq * kv_dim * 4 bytes
+%ifdef BARE_METAL
+    ; Bare Metal retains the original single-arena K/V allocation path.
+    ; Its allocator and lifetime are owned by the kernel runtime.
     mov     rax, [rbx + CTX_N_LAYERS]
     imul    rax, [rbx + CTX_MAX_SEQ]
     imul    rax, [rbx + CTX_KV_DIM]
     shl     rax, 2
     ALLOC_BUF CTX_BUF_K_CACHE, rax
     ALLOC_BUF CTX_BUF_V_CACHE, rax
+%else
+    ; Linux K/V lives in a dedicated mapping, outside the scratch arena.
+    mov     qword [rbx + CTX_BUF_K_CACHE], 0
+    mov     qword [rbx + CTX_BUF_V_CACHE], 0
+    mov     qword [rbx + CTX_KV_MAPPING_BASE], 0
+    mov     qword [rbx + CTX_KV_MAPPING_SIZE], 0
+%endif
 
     ALIGN64 rbp
     mov     [rbx + CTX_ARENA_SIZE], rbp
@@ -294,7 +303,8 @@ model_init:
     js      .err_arena
     mov     [rbx + CTX_ARENA_BASE], rax
 
-    ; Relocate all 20 CTX_BUF_* offsets -> absolute pointers
+%ifdef BARE_METAL
+    ; Relocate all 20 CTX_BUF_* offsets -> absolute pointers.
     lea     rcx, [rbx + CTX_BUF_X]
     mov     edx, 20
 .reloc_lp:
@@ -302,6 +312,53 @@ model_init:
     add     rcx, 8
     dec     edx
     jnz     .reloc_lp
+%else
+    ; Relocate the 18 scratch pointers; K/V cache pointers are separate mappings.
+    lea     rcx, [rbx + CTX_BUF_X]
+    mov     edx, 20
+.reloc_linux_lp:
+    ; Skip K and V cache slots at offsets 328 and 336.
+    lea     r9, [rbx + CTX_BUF_K_CACHE]
+    cmp     rcx, r9
+    je      .reloc_linux_next
+    lea     r9, [rbx + CTX_BUF_V_CACHE]
+    cmp     rcx, r9
+    je      .reloc_linux_next
+    add     [rcx], rax
+.reloc_linux_next:
+    add     rcx, 8
+    dec     edx
+    jnz     .reloc_linux_lp
+
+    ; Allocate one contiguous K+V mapping. V starts after align64(tensor_bytes).
+    ; All arithmetic is checked before invoking mmap.
+    mov     rax, [rbx + CTX_N_LAYERS]
+    imul    rax, [rbx + CTX_MAX_SEQ]
+    jo      .err_kv_arena
+    imul    rax, [rbx + CTX_KV_DIM]
+    jo      .err_kv_arena
+    imul    rax, 4
+    jo      .err_kv_arena
+    test    rax, rax
+    jz      .err_kv_arena
+    ; Preserve the original 64-byte alignment of both K and V buffers.
+    add     rax, 63
+    jo      .err_kv_arena
+    and     rax, -64
+    imul    rax, 2
+    jo      .err_kv_arena
+    mov     rsi, rax                    ; mapping_size (K + V)
+    mov     rdi, rax
+    call    sys_mmap_anon
+    test    rax, rax
+    js      .err_kv_arena
+    mov     [rbx + CTX_KV_MAPPING_BASE], rax
+    mov     [rbx + CTX_KV_MAPPING_SIZE], rsi
+    mov     [rbx + CTX_BUF_K_CACHE], rax
+    shr     rsi, 1                      ; recover aligned tensor stride from mapping length
+    add     rax, rsi
+    mov     [rbx + CTX_BUF_V_CACHE], rax
+%endif
 
     ; Precompute exact FP64 RoPE inverse frequencies
     mov     rdi, [rbx + CTX_BUF_INV_FREQ]
@@ -312,10 +369,37 @@ model_init:
     xor     eax, eax                    ; success!
     jmp     .ret
 
+.err_kv_arena:
+    ; The scratch arena was already allocated; release it before the model map.
+    mov     rdi, [rbx + CTX_ARENA_BASE]
+    test    rdi, rdi
+    jz      .err_kv_model
+    mov     rsi, [rbx + CTX_ARENA_SIZE]
+    call    sys_munmap
+    test    rax, rax
+    js      .err_kv_model             ; retain owner fields for a retry
+    mov     qword [rbx + CTX_ARENA_BASE], 0
+    mov     qword [rbx + CTX_ARENA_SIZE], 0
+.err_kv_model:
+    mov     rdi, r15
+    mov     rsi, r14
+    call    sys_munmap
+    test    rax, rax
+    js      .err_kv_model_done
+    mov     qword [rbx + CTX_MMAP_BASE], 0
+    mov     qword [rbx + CTX_MMAP_SIZE], 0
+.err_kv_model_done:
+    mov     rax, -5
+    jmp     .ret
 .err_arena:
     mov     rdi, r15
     mov     rsi, r14
     call    sys_munmap
+    test    rax, rax
+    js      .err_arena_done
+    mov     qword [rbx + CTX_MMAP_BASE], 0
+    mov     qword [rbx + CTX_MMAP_SIZE], 0
+.err_arena_done:
     mov     rax, -4
     jmp     .ret
 .err_bad_hdr:
@@ -350,19 +434,55 @@ model_init:
 ; ----------------------------------------------------------------------------
 model_free:
     push    rbx
+    push    r12
+    sub     rsp, 8                      ; keep 16-byte alignment before calls
+    xor     r12d, r12d                  ; aggregate munmap failure status
     lea     rbx, [rel g_ctx]
+    ; Linux K/V mapping has independent ownership from the scratch arena.
+    mov     rdi, [rbx + CTX_KV_MAPPING_BASE]
+    test    rdi, rdi
+    jz      .unmap_arena
+    mov     rsi, [rbx + CTX_KV_MAPPING_SIZE]
+    call    sys_munmap
+    test    rax, rax
+    js      .kv_unmap_failed         ; keep K/V owner and cache pointers
+    mov     qword [rbx + CTX_KV_MAPPING_BASE], 0
+    mov     qword [rbx + CTX_KV_MAPPING_SIZE], 0
+    mov     qword [rbx + CTX_BUF_K_CACHE], 0
+    mov     qword [rbx + CTX_BUF_V_CACHE], 0
+    jmp     .unmap_arena
+.kv_unmap_failed:
+    mov     r12d, 1
+.unmap_arena:
     mov     rdi, [rbx + CTX_ARENA_BASE]
     test    rdi, rdi
     jz      .unmap_model
     mov     rsi, [rbx + CTX_ARENA_SIZE]
     call    sys_munmap
+    test    rax, rax
+    js      .arena_unmap_failed      ; preserve arena owner for a later retry
+    mov     qword [rbx + CTX_ARENA_BASE], 0
+    mov     qword [rbx + CTX_ARENA_SIZE], 0
+    jmp     .unmap_model
+.arena_unmap_failed:
+    mov     r12d, 1
 .unmap_model:
     mov     rdi, [rbx + CTX_MMAP_BASE]
     test    rdi, rdi
     jz      .done
     mov     rsi, [rbx + CTX_MMAP_SIZE]
     call    sys_munmap
+    test    rax, rax
+    js      .model_unmap_failed
+    mov     qword [rbx + CTX_MMAP_BASE], 0
+    mov     qword [rbx + CTX_MMAP_SIZE], 0
+    jmp     .done
+.model_unmap_failed:
+    mov     r12d, 1
 .done:
+    mov     eax, r12d                ; nonzero if any owner remains mapped
+    add     rsp, 8
+    pop     r12
     pop     rbx
     ret
 
