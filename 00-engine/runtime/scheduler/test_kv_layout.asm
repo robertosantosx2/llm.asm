@@ -114,7 +114,10 @@ _start:
     call sb_kv_layout_init
     cmp rax,SB_INVALID
     jne .fail
+    cmp qword [rel layout+kv_layout.page_bytes],1835008
+    jne .fail
 
+    ; Detect overflow in the head-dimension byte multiplication/16-token stride.
     lea rdi,[rel layout]
     mov esi,0xffffffff
     mov edx,0xffffffff
@@ -122,6 +125,20 @@ _start:
     mov r8d,0xffffffff
     call sb_kv_layout_init
     cmp rax,SB_OVERFLOW
+    jne .fail
+    cmp qword [rel layout+kv_layout.page_bytes],1835008
+    jne .fail
+
+    ; Also detect overflow in the layers * heads * page geometry product.
+    lea rdi,[rel layout]
+    mov esi,0xffffffff
+    mov edx,0xffffffff
+    mov ecx,1
+    mov r8d,1
+    call sb_kv_layout_init
+    cmp rax,SB_OVERFLOW
+    jne .fail
+    cmp qword [rel layout+kv_layout.page_bytes],1835008
     jne .fail
 
     mov eax,1
