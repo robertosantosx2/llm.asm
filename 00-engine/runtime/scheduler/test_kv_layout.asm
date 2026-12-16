@@ -102,7 +102,7 @@ _start:
     xor r8d,r8d
     xor r9d,r9d
     call sb_kv_layout_offset
-    cmp rax,SB_FULL
+    cmp rax,SB_OVERFLOW
     jne .fail
 
     ; Reject zero geometry and detect overflow before publishing a layout.
@@ -121,7 +121,7 @@ _start:
     mov ecx,0xffffffff
     mov r8d,0xffffffff
     call sb_kv_layout_init
-    cmp rax,SB_FULL
+    cmp rax,SB_OVERFLOW
     jne .fail
 
     mov eax,1
