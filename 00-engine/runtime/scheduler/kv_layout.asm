@@ -75,7 +75,7 @@ sb_kv_layout_init:
     pop r13
     pop r12
     pop rbx
-    mov rax,SB_FULL
+    mov rax,SB_OVERFLOW
     ret
 .invalid:
     mov rax,SB_INVALID
@@ -156,7 +156,7 @@ sb_kv_layout_offset:
     mov rax,SB_INVALID
     jmp .return
 .overflow_saved:
-    mov rax,SB_FULL
+    mov rax,SB_OVERFLOW
 .return:
     pop r15
     pop r14
