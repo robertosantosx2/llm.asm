@@ -459,6 +459,11 @@ kv_paged_abort:
     je .invalid_saved
     mov rdi,r12
     mov esi,ebp
+    call sb_kv_slot_version
+    cmp rax,[rbx+CTX_KV_VERSION]
+    jne .invalid_saved
+    mov rdi,r12
+    mov esi,ebp
     mov edx,r13d
     call sb_kv_slot_abort
     test rax,rax
