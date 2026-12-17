@@ -250,7 +250,7 @@ sb_kv_slot_tx_span:
     push r13
     push r14
     push r15
-    sub rsp,kv_span_request_size
+    sub rsp,kv_span_request_size + 4 ; pad request to keep SysV call sites 16-byte aligned
     mov rbx,rdi
     mov ebp,esi
     mov r12d,edx
@@ -293,7 +293,7 @@ sb_kv_slot_tx_span:
 .invalid_saved:
     mov rax,SB_INVALID
 .return:
-    add rsp,kv_span_request_size
+    add rsp,kv_span_request_size + 4
     pop r15
     pop r14
     pop r13
