@@ -14,7 +14,6 @@ tr_begin: db "B"
 tr_store: db "S"
 tr_attn: db "A"
 tr_commit: db "C"
-out_char: db "0"
 fail_text: db "FAIL paged attention output/transaction mismatch",10
 fail_text_len equ $-fail_text
 
@@ -43,6 +42,7 @@ span_scratch: resb kv_span_size
 stage: resb 2
 
 section .data
+out_char: db "0"
 failmsg: db "::error::paged KV backend test failed at stage "
 fail_stage: db "00",10
 fail_len equ $-failmsg
