@@ -193,9 +193,8 @@ _start:
     call sb_kv_slot_release
     test rax,rax
     jnz .fail
-    mov rdi,[rel pool]
-    call sb_kv_pool_free_blocks
-    cmp eax,4
+    mov rax,[rel pool]
+    cmp dword [rax+kv_pool.free_count],4
     jne .fail
 
     mov rdi,[rel pool]
