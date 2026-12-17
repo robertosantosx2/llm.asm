@@ -9,21 +9,9 @@ extern kv_backend_paged_ops
 section .rodata
 ok: db "PASS paged backend global softmax across physical-page boundary and abort",10
 ok_len equ $-ok
-tr_init: db "I"
-tr_begin: db "B"
-tr_store: db "S"
-tr_attn: db "A"
-tr_commit: db "C"
 fail_text: db "FAIL paged attention output/transaction mismatch",10
 fail_text_len equ $-fail_text
 
-%macro TRACE 1
-    mov eax,1
-    mov edi,1
-    lea rsi,[rel %1]
-    mov edx,1
-    syscall
-%endmacro
 expected8: dd 8.0
 tolerance: dd 0.001
 abs_mask: dd 0x7fffffff,0x7fffffff,0x7fffffff,0x7fffffff
@@ -38,11 +26,7 @@ k_vec: resd 32
 v_vec: resd 32
 att_out: resd 32
 att_scores: resd 32
-span_scratch: resb kv_span_size
-stage: resb 2
 
-section .data
-out_char: db "0"
 failmsg: db "::error::paged KV backend test failed at stage "
 fail_stage: db "00",10
 fail_len equ $-failmsg
@@ -72,7 +56,6 @@ _start:
     test rax,rax
     jnz .fail
     mov ebp,2
-    TRACE tr_init
 
     ; Wire a minimal transformer context to the scheduler-owned pool.
     mov rax,[rel pool]
@@ -122,7 +105,6 @@ _start:
     test rax,rax
     js .fail
     mov ebp,3
-    TRACE tr_begin
 
     lea rdi,[rel ctx]
     mov rsi,[rel pool]
@@ -132,7 +114,6 @@ _start:
     test rax,rax
     js .fail
     mov ebp,4
-    TRACE tr_store
 
     lea rdi,[rel ctx]
     mov rsi,[rel pool]
@@ -144,19 +125,9 @@ _start:
     test rax,rax
     js .fail
     mov ebp,5
-    TRACE tr_attn
 
     cmp r12d,16
     jne .commit
-    movss xmm0,[rel att_out]
-    cvttss2si eax,xmm0
-    add al,'0'
-    mov [rel out_char],al
-    mov eax,1
-    mov edi,1
-    lea rsi,[rel out_char]
-    mov edx,1
-    syscall
     movss xmm0,[rel att_out]
     subss xmm0,[rel expected8]
     andps xmm0,[rel abs_mask]
@@ -171,7 +142,6 @@ _start:
     call [rel kv_backend_paged_ops+KV_OP_COMMIT]
     test rax,rax
     js .fail
-    TRACE tr_commit
     inc r12d
     cmp r12d,17
     jb .token_loop
