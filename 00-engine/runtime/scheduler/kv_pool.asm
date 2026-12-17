@@ -304,11 +304,14 @@ sb_kv_pool_release:
     mov r10,[rdi+kv_pool.refs]
     cmp dword [r10+rsi*4],0
     je .invalid
-    dec dword [r10+rsi*4]
-    jnz .ok
+    cmp dword [r10+rsi*4],1
+    jne .drop
     mov ecx,[rdi+kv_pool.free_count]
     cmp ecx,[rdi+kv_pool.blocks]
     jae .invalid
+.drop:
+    dec dword [r10+rsi*4]
+    jnz .ok
     mov r11,[rdi+kv_pool.free_stack]
     mov [r11+rcx*4],esi
     inc dword [rdi+kv_pool.free_count]
