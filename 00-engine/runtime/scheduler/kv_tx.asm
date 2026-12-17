@@ -118,13 +118,12 @@ sb_kv_slot_stage_layer:
     jne .invalid_saved
 
     ; Resolve the physical page and its current lifetime generation.
-    mov eax,r12d
-    shr eax,4
+    mov eax,ebp
     imul rax,[rbx+kv_pool.pitch]
-    mov r10,[rbx+kv_pool.slot_maps]
-    mov ecx,ebp
-    imul rcx,[rbx+kv_pool.pitch]
+    mov ecx,r12d
+    shr ecx,4
     add rax,rcx
+    mov r10,[rbx+kv_pool.slot_maps]
     mov r11d,[r10+rax*4]
     cmp r11d,NO_PARENT
     je .invalid_saved
@@ -345,7 +344,8 @@ sb_kv_slot_commit:
     inc ecx
     jmp .check_layers
 .publish:
-    lea eax,[r13d+1]
+    mov eax,r13d
+    inc eax
     mov r10,[rbx+kv_pool.slot_lengths]
     mov [r10+r12*4],eax
     mov r10,[rbx+kv_pool.slot_tx_active]
@@ -393,8 +393,6 @@ sb_kv_slot_abort:
     mov r10,[rbx+kv_pool.slot_tx_pos]
     cmp [r10+r12*4],r13d
     jne .invalid_saved
-    mov r10,[rbx+kv_pool.layout+kv_layout.layers]
-    mov r14d,[r10]                ; replaced below by direct layer count
     mov r14d,[rbx+kv_pool.layout+kv_layout.layers]
     mov r10,[rbx+kv_pool.slot_tx_layers]
     mov eax,r12d
