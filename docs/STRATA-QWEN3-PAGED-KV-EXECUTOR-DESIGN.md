@@ -3,6 +3,17 @@
 **Status:** source-audited design; no runtime integration or performance claim.  
 **Upstream scheduler:** llm.asm PR #14, commit `3522596a2c73af16fede0ddc2e085dd97a8d3b07`.  
 **SGF adapter:** sgf-rs PR #117, merged as `7e97f8b5c87ffe893400c33ec5c013e5d197bda6`.
+**Scheduler progress:** llm.asm PRs [#18](https://github.com/robertosantosx2/llm.asm/pull/18), [#19](https://github.com/robertosantosx2/llm.asm/pull/19) and [#20](https://github.com/robertosantosx2/llm.asm/pull/20) are merged.
+
+## Implementation checkpoint (2026-12-17)
+
+The first scheduler-side geometry and lookup primitives now exist on `main`:
+
+- `sb_kv_layout_init` and `sb_kv_layout_offset` calculate checked byte geometry and offsets for the normative page-major layout.
+- `sb_kv_span` resolves one bounded read-only span from a logical token position through caller-supplied page-map and page-generation arrays. It clips spans at physical-page boundaries and the committed logical length, and rejects missing/recycled pages.
+- Native regression targets cover geometry, overflow, fragmented physical-page IDs, page boundaries, partial final pages, K/V plane selection and invalid generations/coordinates. The latest GitHub CI run for commit `90928a052b82bd27a5b08a2435e1b6d6f1008ae4` passed the all-phases build and Qwen3-0.6B QEMU smoke checks.
+
+These helpers do **not** allocate structured K/V page pools, attach page ownership/refcounts to the scheduler arena, implement transactional K/V staging/commit, or change transformer attention. The current Qwen3 inference path remains contiguous and independent. No MSI or performance validation is claimed.
 
 ## Executive finding
 
@@ -26,28 +37,25 @@ The scheduler's generic record contract does not by itself define an efficient l
 
 ## Required design decisions
 
-### 1. Make KV layout explicit in the scheduler ABI
+### 1. Scheduler geometry and page-span ABI — implemented foundation
 
-Before changing inference, define a versioned KV storage contract that describes at least:
+The additive helpers are implemented without reinterpreting the legacy opaque `kv_bytes_per_token` ABI:
 
-- layer count and KV-head/head-dimension geometry;
-- element type and bytes per element;
-- K/V ordering;
-- page-local position order and alignment;
-- how a layer/head obtains a contiguous or bounded page span;
-- whether a completion supplies a whole token record, a layer slice, or a page/tile payload.
+- `sb_kv_layout_init` and `sb_kv_layout_offset` define checked geometry and coordinate arithmetic.
+- `sb_kv_span` resolves one bounded read-only span using an explicit logical-page map and page-generation array.
+- The span resolver is deliberately not an allocator: page-map ownership, refcounts, pool allocation and mutation fencing still belong to the future structured storage owner.
 
-Do not silently reinterpret the existing `kv_bytes_per_token` ABI. Preserve the current opaque-record ABI for existing callers and introduce a versioned or additive API for structured layouts.
+The native tests and Makefile targets are part of the repository. This foundation is not yet a complete structured-KV scheduler ABI.
 
-### 2. Choose a page layout that matches attention
+### 2. Normative page layout — decided
 
-The layout must let attention traverse the same KV head over a sequence without stepping through unrelated layers. Candidate designs to benchmark:
+The selected layout is **physical-page-major**:
 
-- **Layer-major page payload:** `[layer][K|V][kv_head][token_in_page][head_dim]`. This matches the transformer layer loop and makes the tokens within one page contiguous for a fixed layer/head. It requires a scheduler API that can address layer/head page spans and a completion path that fills a token across layer slices.
-- **Per-layer arenas:** one KV arena per layer, coordinated by a single request/plan owner. This preserves a simple per-layer payload but duplicates slot/version metadata or requires a shared slot/transaction coordinator. Do not ship 28 independent schedulers without proving atomic cross-layer completion and cancellation.
-- **Token-major records:** retain only if measurements show the strided attention traversal is acceptable; do not assume it is.
+`[physical_page][layer][kv_head][token_in_page][head_dim]`
 
-The preferred experiment is layer-major page payload with explicit page-span access. The API and memory ownership must be specified before implementation.
+K and V use separate pools with identical geometry. A physical page owns all layer/head payload for its 16-token range, preserving one page-level allocation, COW and reclamation unit. Logical pages resolve independently to fragmented physical IDs; adjacency must never be assumed. The page-span contract is synchronous, borrowed and read-only.
+
+The former layer-major alternative is deferred. The decision and its rationale are normative in [QWEN3-PAGED-KV-LAYOUT-CONTRACT.md](QWEN3-PAGED-KV-LAYOUT-CONTRACT.md).
 
 ### 3. Introduce a request-aware transformer boundary
 
@@ -117,17 +125,18 @@ The staging input is token-major for the work row, with each token containing al
 
 The attention path should process the logical sequence page by page. It can write scores into the existing per-head score buffer using each page's K span, apply one softmax over the full valid logical range (not one softmax per page), then accumulate V spans using those global probabilities. A future optimized kernel may use online-softmax merging, but it must be differential-tested against the two-pass reference first. Never concatenate pages into a hidden contiguous shadow cache in the production paged path.
 
-This proposal makes the current memory footprint explicit and keeps the existing Qwen3 per-head vector access contiguous inside each page. It still requires a native page-span implementation, COW tests, and measured attention-kernel performance before adoption.
+This proposal makes the current memory footprint explicit and keeps the existing Qwen3 per-head vector access contiguous inside each page. The geometry and span resolver now exist, but the structured page-pool owner, COW integration, transactional commit and attention backend remain unimplemented; measured attention performance is still an adoption gate.
 
 ## Proposed implementation sequence
 
-1. **ABI/layout proposal:** add a versioned scheduler KV-layout contract and page-span API with native unit tests. No changes to Qwen3 inference.
-2. **KV backend abstraction:** route existing contiguous cache accesses through a backend interface without changing numerical behavior. Keep the contiguous backend as default.
-3. **Paged storage backend:** implement page-local layer/head addressing and staging/commit semantics; test page boundaries, partial pages, COW, clone, truncate, release, cancellation, stale versions and allocation failure.
-4. **Single-slot Qwen3 path:** integrate the paged backend for one request slot, with exact token and logits comparison against the contiguous backend for prefill and decode.
-5. **Multi-slot executor:** connect `sb_admit` / `sb_plan` / `sb_complete`, prove fairness and cancellation, and map work events into the SGF observer adapter.
-6. **Native/QEMU validation:** run the scheduler native rig and Qwen3 smoke path, then test on target hardware only after correctness passes.
-7. **Performance gate:** compare prefill/decode throughput, TTFT, memory footprint and page-fault/copy costs against the contiguous baseline. Do not claim improvement from architectural intent alone.
+1. **Structured page-pool owner (next scheduler PR):** allocate paired K/V physical-page pools and bind page maps, generations, refcounts and COW to the scheduler's slot lifecycle. Preserve the legacy opaque arena ABI. Add transactional reservation/rollback so a token is not published until every layer's K/V is present.
+2. **Transformer KV backend boundary:** route existing contiguous cache reads/writes through a request-aware internal backend without changing numerical behavior. Keep contiguous storage as the default and differential oracle.
+3. **Paged attention backend:** resolve ordered page spans for each layer/head, stage the current token causally, compute scores over all valid positions with one global softmax, and accumulate V without building a hidden contiguous shadow cache.
+4. **Single-slot Qwen3 path:** integrate one slot and prove exact token parity plus per-position logit parity for prefill and decode, including partial and full page boundaries.
+5. **Executor and SGF producer:** connect `sb_admit` / `sb_plan` / completion to causal execution; emit observer events only after successful scheduler transitions. Preserve single-owner semantics and reject stale work versions.
+6. **Multi-slot correctness:** prove interleaved requests, fairness, cancellation, slot reuse, COW, clone/truncate/release and allocation-failure rollback without cross-request KV contamination.
+7. **Native/QEMU validation:** run the scheduler native rig, Qwen3 smoke path and differential suite. MSI validation is required before claiming local native execution; QEMU/model validation follows when the executable path is wired.
+8. **Performance gate:** compare prefill/decode throughput, TTFT, memory footprint and page-fault/copy costs against the contiguous baseline. Do not claim improvement from architectural intent alone.
 
 ## Required correctness matrix
 
