@@ -369,9 +369,7 @@ kv_paged_attention:
     mov eax,[rsp+8]
     imul rax,[rsp+160]
     add rdi,rax
-    mov rsi,rax
     mov rdx,[rbx+CTX_HEAD_DIM]
-    ; rsi must be the current V vector, not the output offset.
     mov rsi,[r12+kv_pool.v_pool]
     add rsi,[rsp+96+kv_span.byte_offset]
     call saxpy_f32_avx2
@@ -406,6 +404,7 @@ kv_paged_commit:
     push rbp
     push r12
     push r13
+    sub rsp,8
     mov rbx,rdi
     mov r12,rsi
     mov r13d,edx
@@ -432,6 +431,7 @@ kv_paged_commit:
 .invalid_saved:
     mov rax,SB_INVALID
 .return:
+    add rsp,8
     pop r13
     pop r12
     pop rbp
@@ -450,6 +450,7 @@ kv_paged_abort:
     push rbp
     push r12
     push r13
+    sub rsp,8
     mov rbx,rdi
     mov r12,rsi
     mov r13d,edx
@@ -471,6 +472,7 @@ kv_paged_abort:
 .invalid_saved:
     mov rax,SB_INVALID
 .return:
+    add rsp,8
     pop r13
     pop r12
     pop rbp
