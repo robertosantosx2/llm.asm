@@ -13,9 +13,9 @@ layout: resb kv_layout_size
 pool: resq 1
 gen: resq 1
 span: resb kv_span_size
-k0: resb 32
+key_layer0: resb 32
 v0: resb 32
-k1: resb 32
+key_layer1: resb 32
 v1: resb 32
 
 section .data
@@ -50,12 +50,12 @@ _start:
     mov ebp,2
 
     ; Each source contains two contiguous head vectors (16 bytes each).
-    mov byte [rel k0],0xA1
-    mov byte [rel k0+16],0xA2
+    mov byte [rel key_layer0],0xA1
+    mov byte [rel key_layer0+16],0xA2
     mov byte [rel v0],0xC1
     mov byte [rel v0+16],0xC2
-    mov byte [rel k1],0xB1
-    mov byte [rel k1+16],0xB2
+    mov byte [rel key_layer1],0xB1
+    mov byte [rel key_layer1+16],0xB2
     mov byte [rel v1],0xD1
     mov byte [rel v1+16],0xD2
 
@@ -86,7 +86,7 @@ _start:
     xor esi,esi
     xor edx,edx
     xor ecx,ecx
-    lea r8,[rel k0]
+    lea r8,[rel key_layer0]
     lea r9,[rel v0]
     call sb_kv_slot_stage_layer
     test rax,rax
@@ -130,7 +130,7 @@ _start:
     xor esi,esi
     xor edx,edx
     xor ecx,ecx
-    lea r8,[rel k0]
+    lea r8,[rel key_layer0]
     lea r9,[rel v0]
     call sb_kv_slot_stage_layer
     cmp rax,SB_INVALID
@@ -142,7 +142,7 @@ _start:
     xor esi,esi
     xor edx,edx
     mov ecx,1
-    lea r8,[rel k1]
+    lea r8,[rel key_layer1]
     lea r9,[rel v1]
     call sb_kv_slot_stage_layer
     test rax,rax
@@ -202,7 +202,7 @@ _start:
     xor esi,esi
     mov edx,1
     xor ecx,ecx
-    lea r8,[rel k0]
+    lea r8,[rel key_layer0]
     lea r9,[rel v0]
     call sb_kv_slot_stage_layer
     test rax,rax
@@ -237,7 +237,7 @@ _start:
     xor esi,esi
     mov edx,1
     xor ecx,ecx
-    lea r8,[rel k0]
+    lea r8,[rel key_layer0]
     lea r9,[rel v0]
     call sb_kv_slot_stage_layer
     test rax,rax
@@ -246,7 +246,7 @@ _start:
     xor esi,esi
     mov edx,1
     mov ecx,1
-    lea r8,[rel k1]
+    lea r8,[rel key_layer1]
     lea r9,[rel v1]
     call sb_kv_slot_stage_layer
     test rax,rax
