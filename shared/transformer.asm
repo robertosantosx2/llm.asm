@@ -13,6 +13,9 @@ bits 64
 default rel
 
 %include "constants.inc"
+%ifndef BARE_METAL
+%include "kv_tx_abi.inc"
+%endif
 
 %ifndef FAST_Q8
 %define FAST_Q8 1
@@ -52,6 +55,13 @@ global model_init
 global model_free
 global transformer_forward
 global transformer_set_kv_backend
+%ifndef BARE_METAL
+global transformer_request_paged_kv
+global transformer_paged_init
+global transformer_paged_reset
+global transformer_paged_free
+extern kv_backend_paged_ops
+%endif
 %if FAST_Q8
 global gqa_attn_range
 %endif
@@ -61,6 +71,144 @@ global gqa_attn_range
     add     %1, 63
     and     %1, -64
 %endmacro
+
+%ifndef BARE_METAL
+; Opt-in request flag is set before model_init so its arena can omit the
+; duplicate contiguous K/V cache. The default remains the contiguous backend.
+transformer_request_paged_kv:
+    mov     qword [rel g_kv_paged_requested], 1
+    xor     eax, eax
+    ret
+
+; Create one scheduler-owned slot covering the selected model context length.
+; rdi=max_tokens. Returns 0 or a negative scheduler/runtime status.
+transformer_paged_init:
+    test    rdi, rdi
+    jz      .invalid
+    push    rbx
+    push    rbp
+    push    r12
+    push    r13
+    push    r14
+    mov     r12d, edi
+    lea     rbx, [rel g_ctx]
+    cmp     r12, [rbx + CTX_MAX_SEQ]
+    ja      .invalid_saved
+    cmp     qword [rel g_kv_paged_pool], 0
+    jne     .invalid_saved
+
+    lea     rdi, [rel g_kv_paged_layout]
+    mov     esi, [rbx + CTX_N_LAYERS]
+    mov     edx, [rbx + CTX_N_KV_HEADS]
+    mov     ecx, [rbx + CTX_HEAD_DIM]
+    mov     r8d, 4
+    call    sb_kv_layout_init
+    test    rax, rax
+    js      .return
+
+    ; One physical page per logical page; a single slot needs no overcommit.
+    mov     eax, r12d
+    add     eax, 15
+    jc      .overflow_saved
+    shr     eax, 4
+    lea     rdi, [rel g_kv_paged_layout]
+    mov     esi, eax
+    call    sb_kv_pool_create
+    test    rax, rax
+    jz      .alloc_failed
+    mov     r13, rax
+
+    mov     rdi, r13
+    mov     esi, 1
+    mov     edx, r12d
+    call    sb_kv_pool_slots_init
+    test    rax, rax
+    js      .destroy_pool
+
+    lea     rdi, [rel g_ctx]
+    lea     rsi, [rel kv_backend_paged_ops]
+    mov     rdx, r13
+    xor     ecx, ecx
+    xor     r8d, r8d
+    call    transformer_set_kv_backend
+    test    rax, rax
+    js      .release_slot
+
+    mov     [rel g_kv_paged_pool], r13
+    xor     eax, eax
+    jmp     .return
+
+.release_slot:
+    mov     rdi, r13
+    xor     esi, esi
+    call    sb_kv_slot_release
+.destroy_pool:
+    mov     rdi, r13
+    call    sb_kv_pool_destroy
+.alloc_failed:
+    mov     rax, -1
+    jmp     .return
+.overflow_saved:
+    mov     rax, SB_OVERFLOW
+    jmp     .return
+.invalid_saved:
+    mov     rax, SB_INVALID
+.return:
+    pop     r14
+    pop     r13
+    pop     r12
+    pop     rbp
+    pop     rbx
+    ret
+.invalid:
+    mov     rax, SB_INVALID
+    ret
+
+; Clear the single request slot and refresh the version fence in g_ctx.
+transformer_paged_reset:
+    mov     rdi, [rel g_kv_paged_pool]
+    test    rdi, rdi
+    jz      .ok
+    push    rbx
+    mov     rbx, rdi
+    xor     esi, esi
+    xor     edx, edx
+    call    sb_kv_slot_truncate
+    test    rax, rax
+    js      .done
+    mov     rdi, rbx
+    xor     esi, esi
+    call    sb_kv_slot_version
+    mov     [rel g_ctx + CTX_KV_VERSION], rax
+.done:
+    pop     rbx
+    ret
+.ok:
+    xor     eax, eax
+    ret
+
+; Release all slot pages and both physical pools before model arena teardown.
+transformer_paged_free:
+    mov     rdi, [rel g_kv_paged_pool]
+    test    rdi, rdi
+    jz      .done
+    push    rbx
+    mov     rbx, rdi
+    xor     esi, esi
+    call    sb_kv_slot_release
+    mov     rdi, rbx
+    call    sb_kv_pool_destroy
+    mov     qword [rel g_kv_paged_pool], 0
+    lea     rdi, [rel g_ctx]
+    lea     rax, [rel kv_backend_contiguous_ops]
+    mov     [rdi + CTX_KV_BACKEND], rax
+    mov     qword [rdi + CTX_KV_USER], 0
+    mov     qword [rdi + CTX_KV_SLOT], -1
+    mov     qword [rdi + CTX_KV_VERSION], 0
+    pop     rbx
+.done:
+    ret
+%endif
 
 ; ----------------------------------------------------------------------------
 ; Linux:      int64 model_init(const char *path, uint64 max_seq_override)
@@ -282,6 +430,12 @@ model_init:
     ALLOC_BUF CTX_BUF_PROMPT, MAX_PROMPT_TOKENS * 4
     ALLOC_BUF CTX_BUF_GEN,    MAX_GEN_TOKENS * 4
 
+    ; The paged backend owns K/V separately. Do not reserve a duplicate
+    ; contiguous cache when the caller requested the experimental paged path.
+%ifndef BARE_METAL
+    cmp     qword [rel g_kv_paged_requested], 0
+    jne     .skip_contiguous_kv
+%endif
     ; KV-cache: each is n_layers * max_seq * kv_dim * 4 bytes
     mov     rax, [rbx + CTX_N_LAYERS]
     imul    rax, [rbx + CTX_MAX_SEQ]
@@ -289,6 +443,9 @@ model_init:
     shl     rax, 2
     ALLOC_BUF CTX_BUF_K_CACHE, rax
     ALLOC_BUF CTX_BUF_V_CACHE, rax
+%ifndef BARE_METAL
+.skip_contiguous_kv:
+%endif
 
     ALIGN64 rbp
     mov     [rbx + CTX_ARENA_SIZE], rbp
@@ -356,6 +513,9 @@ model_init:
 ; ----------------------------------------------------------------------------
 model_free:
     push    rbx
+%ifndef BARE_METAL
+    call    transformer_paged_free
+%endif
     lea     rbx, [rel g_ctx]
     mov     rdi, [rbx + CTX_ARENA_BASE]
     test    rdi, rdi
@@ -1131,3 +1291,9 @@ t_one: dd 1.0
 section .bss
 alignb 64
 g_ctx: resb CTX_SIZE
+%ifndef BARE_METAL
+alignb 64
+g_kv_paged_layout: resb kv_layout_size
+g_kv_paged_pool: resq 1
+g_kv_paged_requested: resq 1
+%endif
