@@ -144,10 +144,11 @@ jobs:
         run: |
           make inference
           mkdir -p build/ci-logs
-          timeout 300 build/asm-llm -m "$MODEL" --raw -p "Hello" -n 1 \
+          TOKENS="1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20"
+          timeout 300 build/asm-llm -m "$MODEL" --tokens "$TOKENS" -c 32 -n 1 \
             --dump-logits build/ci-logs/contiguous.logits \
             > build/ci-logs/contiguous.stdout 2> build/ci-logs/contiguous.stderr
-          timeout 300 build/asm-llm -m "$MODEL" --paged-kv --raw -p "Hello" -n 1 \
+          timeout 300 build/asm-llm -m "$MODEL" --paged-kv --tokens "$TOKENS" -c 32 -n 1 \
             --dump-logits build/ci-logs/paged.logits \
             > build/ci-logs/paged.stdout 2> build/ci-logs/paged.stderr
           python3 - <<'PY'
@@ -165,10 +166,14 @@ jobs:
               raise SystemExit(f"next-token mismatch: contiguous={a.argmax()}, paged={b.argmax()}")
           print(f"PASS Qwen3-0.6B paged prefill parity: vocab={a.size}, max_abs={max_abs:.6g}, max_rel={max_rel:.6g}")
           PY
-          timeout 300 build/asm-llm -m "$MODEL" --paged-kv --raw -p "Hello" -n 8 \
+          timeout 300 build/asm-llm -m "$MODEL" --paged-kv --tokens "$TOKENS" -c 32 -n 8 \
             > build/ci-logs/paged-decode.stdout 2> build/ci-logs/paged-decode.stderr
           test -s build/ci-logs/paged-decode.stdout
           grep -q "\[asm-llm\] decode" build/ci-logs/paged-decode.stderr
+          printf 'Hello\n/clear\nHello\n/quit\n' | timeout 300 build/asm-llm -m "$MODEL" \
+            --paged-kv --chat -n 1 > build/ci-logs/paged-chat.stdout 2> build/ci-logs/paged-chat.stderr
+          grep -q "\[chat\] history cleared" build/ci-logs/paged-chat.stderr
+          ! grep -q "KV backend transaction failed" build/ci-logs/paged-chat.stderr
 
       - name: Build the GRUB ISO and boot it
         if: matrix.size == '0.6b'
