@@ -3,7 +3,7 @@
 **Status:** source-audited design; no runtime integration or performance claim.  
 **Upstream scheduler:** llm.asm PR #14, commit `3522596a2c73af16fede0ddc2e085dd97a8d3b07`.  
 **SGF adapter:** sgf-rs PR #117, merged as `7e97f8b5c87ffe893400c33ec5c013e5d197bda6`.
-**Scheduler progress:** llm.asm PRs [#18](https://github.com/robertosantosx2/llm.asm/pull/18), [#19](https://github.com/robertosantosx2/llm.asm/pull/19), [#20](https://github.com/robertosantosx2/llm.asm/pull/20), [#22](https://github.com/robertosantosx2/llm.asm/pull/22), [#23](https://github.com/robertosantosx2/llm.asm/pull/23) and [#24](https://github.com/robertosantosx2/llm.asm/pull/24) are merged; [#25](https://github.com/robertosantosx2/llm.asm/pull/25) introduces the request-aware transformer KV backend boundary; [#26](https://github.com/robertosantosx2/llm.asm/pull/26) adds transaction lifecycle callbacks.
+**Scheduler progress:** llm.asm PRs [#18](https://github.com/robertosantosx2/llm.asm/pull/18), [#19](https://github.com/robertosantosx2/llm.asm/pull/19), [#20](https://github.com/robertosantosx2/llm.asm/pull/20), [#22](https://github.com/robertosantosx2/llm.asm/pull/22), [#23](https://github.com/robertosantosx2/llm.asm/pull/23) and [#24](https://github.com/robertosantosx2/llm.asm/pull/24) are merged; [#25](https://github.com/robertosantosx2/llm.asm/pull/25) introduces the request-aware transformer KV backend boundary; [#26](https://github.com/robertosantosx2/llm.asm/pull/26) adds transaction lifecycle callbacks; [#27](https://github.com/robertosantosx2/llm.asm/pull/27) implements the scheduler-backed paged ops and page-wise attention.
 
 ## Implementation checkpoint (2026-12-17)
 
@@ -14,11 +14,12 @@ The scheduler-side structured storage foundation is implemented on `main`, and t
 - PR #23 adds logical slot maps, exclusive page reservation, prefix clone, truncate/release and a committed-length visibility fence.
 - PR #24 adds begin/stage-layer/commit/abort for one token, with per-layer K/V staging and a visibility fence that requires every model layer to complete.
 - PR #25 moves K/V writes and attention behind a request-aware ops table; the contiguous implementation remains the default. The context carries an opaque backend owner, slot and expected slot version.
-- PR #26 (under CI) brackets each transformer forward pass with begin/commit/abort callbacks, propagates backend failures, and makes `run_tokens` stop rather than sample after a failed transaction. The contiguous callbacks are no-ops.
+- PR #26 brackets each transformer forward pass with begin/commit/abort callbacks, propagates backend failures, and makes `run_tokens` stop rather than sample after a failed transaction. The contiguous callbacks are no-ops.
+- PR #27 (under CI) adds paged begin/store/attention/commit/abort callbacks. Attention resolves committed history a page at a time, reads the current staged token through the transaction span, and applies one global softmax across the complete causal prefix. Its native regression covers a 17-token prefix split across two fragmented physical pages.
 
 The merged storage-owner changes have native regression coverage for fragmented physical page IDs, COW isolation, clone/truncate/release and pool reclamation. The PR #24 tests additionally exercise staged-layer visibility, duplicate-stage rejection, incomplete commit, abort and retry. GitHub CI also runs the Qwen3-0.6B QEMU smoke path.
 
-The new ops boundary is currently backed only by the existing contiguous implementation. No paged backend is selected, and `run_tokens` still executes the contiguous path. PR #26 prepares lifecycle/error handling but does not connect scheduler slots to inference. No MSI-local or performance validation is claimed.
+The paged ops table now exists and is exercised by a synthetic native attention test, but `model_init`/`run_tokens` do not select it. End-to-end Qwen3 still executes the contiguous path. No MSI-local or performance validation is claimed.
 
 ## Executive finding
 
@@ -138,7 +139,7 @@ This proposal makes the current memory footprint explicit and keeps the existing
 2. **All-layer token transaction — PR #24:** begin at the committed tail, stage K and V for each layer, expose only staged current-layer spans, commit only when every layer succeeds, and abort without advancing committed length.
 3. **Transformer KV backend boundary — PR #25:** route K/V writes and attention through a request-aware ops table without changing numerical behavior. Keep contiguous storage as the default and differential oracle; paged ops remain future work.
 4. **Forward-pass transaction lifecycle — PR #26:** begin before the layer loop, commit after all layers, abort on backend failure, and propagate errors to `run_tokens`.
-5. **Paged attention backend:** resolve ordered page spans for each layer/head, stage the current token causally, compute scores over all valid positions with one global softmax, and accumulate V without building a hidden contiguous shadow cache.
+5. **Paged attention backend — PR #27:** implement transaction callbacks and page-wise causal attention with global softmax; validate fragmented pages in a native synthetic test. It is not yet selected by the live inference path. resolve ordered page spans for each layer/head, stage the current token causally, compute scores over all valid positions with one global softmax, and accumulate V without building a hidden contiguous shadow cache.
 6. **Single-slot Qwen3 path:** integrate one slot and prove exact token parity plus per-position logit parity for prefill and decode, including partial and full page boundaries.
 7. **Executor and SGF producer:** connect `sb_admit` / `sb_plan` / completion to causal execution; emit observer events only after successful scheduler transitions. Preserve single-owner semantics and reject stale work versions.
 8. **Multi-slot correctness:** prove interleaved requests, fairness, cancellation, slot reuse, COW, clone/truncate/release and allocation-failure rollback without cross-request KV contamination.
