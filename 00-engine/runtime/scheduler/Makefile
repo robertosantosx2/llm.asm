@@ -2,8 +2,8 @@ NASM ?= nasm
 LD ?= ld
 BUILD := build
 ASMFLAGS := -Werror -f elf64 -I./
-.PHONY: all test test-kv-layout test-kv-span
-all: $(BUILD)/test-native $(BUILD)/test-kv-layout $(BUILD)/test-kv-span $(BUILD)/libscheduler.so
+.PHONY: all test test-kv-layout test-kv-span test-kv-pool
+all: $(BUILD)/test-native $(BUILD)/test-kv-layout $(BUILD)/test-kv-span $(BUILD)/test-kv-pool $(BUILD)/libscheduler.so
 
 $(BUILD):
 	mkdir -p $@
@@ -33,6 +33,18 @@ $(BUILD)/test-kv-layout: $(BUILD)/kv_layout.o $(BUILD)/test_kv_layout.o
 
 test-kv-layout: $(BUILD)/test-kv-layout
 
+$(BUILD)/kv_pool.o: kv_pool.asm kv_pool_abi.inc scheduler_abi.inc | $(BUILD)
+	$(NASM) $(ASMFLAGS) -o $@ $<
+
+$(BUILD)/test_kv_pool.o: test_kv_pool.asm kv_pool_abi.inc scheduler_abi.inc | $(BUILD)
+	$(NASM) $(ASMFLAGS) -o $@ $<
+
+$(BUILD)/test-kv-pool: $(BUILD)/kv_layout.o $(BUILD)/kv_pool.o $(BUILD)/test_kv_pool.o
+	$(LD) -static -nostdlib -z noexecstack -o $@ $^
+
+test-kv-pool: $(BUILD)/test-kv-pool
+	$(BUILD)/test-kv-pool
+
 $(BUILD)/native.o: test_native.asm scheduler_abi.inc | $(BUILD)
 	$(NASM) $(ASMFLAGS) -o $@ $<
 
@@ -46,5 +58,6 @@ test: all
 	$(BUILD)/test-native
 	$(BUILD)/test-kv-layout
 	$(BUILD)/test-kv-span
+	$(BUILD)/test-kv-pool
 	python3 test_reference.py $(BUILD)/libscheduler.so
-	python3 -c "import subprocess; files=['$(BUILD)/test-native','$(BUILD)/libscheduler.so']; assert all(any('GNU_STACK' in line and ' RW ' in line for line in subprocess.check_output(['readelf','-lW', f],text=True).splitlines()) for f in files)"
+	python3 -c "import subprocess; files=['$(BUILD)/test-native','$(BUILD)/test-kv-pool','$(BUILD)/libscheduler.so']; assert all(any('GNU_STACK' in line and ' RW ' in line for line in subprocess.check_output(['readelf','-lW', f],text=True).splitlines()) for f in files)"
