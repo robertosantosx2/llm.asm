@@ -584,6 +584,8 @@ transformer_forward:
     mov     rdx, [rsp + 16]             ; layer
     mov     rcx, [rsp + 0]              ; position
     call    [rax + KV_OP_STORE_LAYER]
+    test    rax, rax
+    js      .kv_backend_error
 
     ; --- 3f. Attention through the same backend boundary ---
     mov     rax, [rbx + CTX_KV_BACKEND]
@@ -594,6 +596,8 @@ transformer_forward:
     mov     r8d, [rsp + 116]            ; GQA ratio
     mov     r9d, [rsp + 112]            ; attention scale bits
     call    [rax + KV_OP_ATTENTION]
+    test    rax, rax
+    js      .kv_backend_error
 
 .att_done:
     ; --- 3g. Output projection + residual: buf_x += o_proj @ buf_att_out ---
@@ -668,6 +672,17 @@ transformer_forward:
     call    tp_matmul_q8_0
 
 .done:
+    xor     eax, eax
+    add     rsp, 136
+    pop     r15
+    pop     r14
+    pop     r13
+    pop     r12
+    pop     rbp
+    pop     rbx
+    ret
+
+.kv_backend_error:
     add     rsp, 136
     pop     r15
     pop     r14
