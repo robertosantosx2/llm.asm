@@ -324,6 +324,7 @@ sb_kv_pool_cow:
     jz .invalid
     test rcx,rcx
     jz .invalid
+    mov esi,esi
     cmp esi,[rdi+kv_pool.blocks]
     jae .invalid
     test rdx,rdx
