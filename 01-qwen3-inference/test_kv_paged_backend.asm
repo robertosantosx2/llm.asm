@@ -14,6 +14,7 @@ fail_text_len equ $-fail_text
 
 expected8: dd 8.0
 tolerance: dd 0.001
+align 16
 abs_mask: dd 0x7fffffff,0x7fffffff,0x7fffffff,0x7fffffff
 
 section .bss
