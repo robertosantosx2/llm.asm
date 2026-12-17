@@ -4,20 +4,6 @@ default rel
 
 section .text
 
-%macro POOL_MAP 2
-    xor edi,edi
-    mov rsi,%2
-    mov edx,3
-    mov r10d,0x22
-    mov r8,-1
-    xor r9d,r9d
-    mov eax,9
-    syscall
-    cmp rax,-4095
-    jae %1
-    mov [%1+8],rax
-%endmacro
-
 ; sb_kv_pool_create(layout*, physical_pages) -> pool* or NULL.
 ; The K and V pools have identical geometry but independent mappings.
 sb_kv_pool_create:
@@ -34,6 +20,7 @@ sb_kv_pool_create:
     push r12
     push r13
     push r14
+    push r15
     mov rbp,rdi
     mov r13d,esi
 
@@ -63,7 +50,7 @@ sb_kv_pool_create:
     cmp rax,-4095
     jae .bad_saved
     mov r15,rax
-    mov [r15+kv_pool.mapping_bytes],qword kv_pool_size
+    mov qword [r15+kv_pool.mapping_bytes],kv_pool_size
     mov [r15+kv_pool.blocks],r13d
     mov [r15+kv_pool.free_count],r13d
     mov rax,[rbp+kv_layout.page_bytes]
@@ -180,6 +167,7 @@ sb_kv_pool_create:
 .bad_saved:
     xor eax,eax
 .return:
+    pop r15
     pop r14
     pop r13
     pop r12
@@ -348,22 +336,22 @@ sb_kv_pool_cow:
     push rbp
     push r12
     push r13
+    push r14
     mov rbx,rdi
     mov ebp,esi
-    mov r12,rdx
     mov r13,rcx
     mov rdi,rbx
     mov rsi,r13
     call sb_kv_pool_alloc
     test rax,rax
     js .out
-    mov r12d,eax                  ; new page ID
+    mov r14d,eax                  ; new page ID
     mov r10,[rbx+kv_pool.generations]
-    mov rax,[r10+r12*8]
+    mov rax,[r10+r14*8]
     mov [r13],rax
     ; Copy the complete K page.
     mov r10,[rbx+kv_pool.k_pool]
-    mov rdi,r12
+    mov rdi,r14
     imul rdi,[rbx+kv_pool.page_bytes]
     add rdi,r10
     mov rsi,rbp
@@ -381,8 +369,9 @@ sb_kv_pool_cow:
     add rsi,r10
     mov rcx,[rbx+kv_pool.page_bytes]
     rep movsb
-    mov eax,r12d
+    mov eax,r14d
 .out:
+    pop r14
     pop r13
     pop r12
     pop rbp
