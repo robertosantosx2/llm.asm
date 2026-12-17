@@ -18,10 +18,10 @@ alignb 16
 ctx: resb CTX_SIZE
 layout: resb kv_layout_size
 pool: resq 1
-q_vec: resd 4
-k_vec: resd 4
-v_vec: resd 4
-att_out: resd 4
+q_vec: resd 32
+k_vec: resd 32
+v_vec: resd 32
+att_out: resd 32
 att_scores: resd 32
 span_scratch: resb kv_span_size
 stage: resb 2
@@ -38,7 +38,7 @@ _start:
     lea rdi,[rel layout]
     mov esi,1
     mov edx,1
-    mov ecx,4
+    mov ecx,32
     mov r8d,4
     call sb_kv_layout_init
     test rax,rax
@@ -64,8 +64,8 @@ _start:
     mov qword [rel ctx+CTX_KV_VERSION],0
     mov qword [rel ctx+CTX_N_HEADS],1
     mov qword [rel ctx+CTX_N_KV_HEADS],1
-    mov qword [rel ctx+CTX_HEAD_DIM],4
-    mov qword [rel ctx+CTX_KV_DIM],4
+    mov qword [rel ctx+CTX_HEAD_DIM],32
+    mov qword [rel ctx+CTX_KV_DIM],32
     mov qword [rel ctx+CTX_MAX_SEQ],32
     lea rax,[rel q_vec]
     mov [rel ctx+CTX_BUF_Q],rax
