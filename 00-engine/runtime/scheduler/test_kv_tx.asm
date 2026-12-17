@@ -65,6 +65,11 @@ _start:
     call sb_kv_slot_begin
     test rax,rax
     jnz .fail
+    ; First allocation is the last entry in the initial free stack (physical page 1).
+    mov rax,[rel pool]
+    mov r10,[rax+kv_pool.generations]
+    mov rdx,[r10+8]
+    mov [rel gen],rdx
     mov ebp,3
 
     ; A second begin and the legacy direct-length fence must reject an active tx.
