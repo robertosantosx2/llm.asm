@@ -226,7 +226,8 @@ _start:
     div ecx
     add al,'0'
     add dl,'0'
-    mov [rel fail_stage],ax
+    mov [rel fail_stage],al
+    mov [rel fail_stage+1],dl
     mov eax,1
     mov edi,1
     lea rsi,[rel failmsg]
