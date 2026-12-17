@@ -20,13 +20,15 @@ sb_kv_pool_slots_init:
     ja .invalid
     cmp dword [rdi+kv_pool.slot_count],0
     jne .invalid
+    cmp dword [rdi+kv_pool.layout+kv_layout.layers],0
+    je .invalid
     push rbx
     push rbp
     push r12
     push r13
     push r14
     push r15
-    sub rsp,16
+    sub rsp,48
     mov rbx,rdi
     mov r13d,esi
     mov r14d,edx
@@ -39,28 +41,64 @@ sb_kv_pool_slots_init:
     mul r12
     test rdx,rdx
     jnz .invalid_saved
-    cmp rax,1<<24                ; cap map to 64 MiB
+    cmp rax,1<<24                ; cap page-map entries to 64 MiB
     ja .invalid_saved
     shl rax,2
     mov r15,rax                  ; map bytes
     mov [rsp],rax
 
-    ; lengths begin immediately after maps; versions are 8-byte aligned.
-    mov rax,r13
-    shl rax,2
-    add rax,r15
+    ; lengths offset = map_bytes; versions offset = align8(map + slots*4).
+    mov rax,r15
+    mov rdx,r13
+    shl rdx,2
+    add rax,rdx
     jc .invalid_saved
     add rax,7
     jc .invalid_saved
     and rax,-8
     mov [rsp+8],rax              ; versions offset
-    mov rcx,r13
-    shl rcx,3
-    add rax,rcx
-    jc .invalid_saved            ; total mapping bytes
-    mov rsi,rax
+
+    ; tx_active follows versions; tx_pos and layer bitmap are aligned regions.
+    mov rdx,r13
+    shl rdx,3
+    add rax,rdx
+    jc .invalid_saved
+    add rax,7
+    jc .invalid_saved
+    and rax,-8
+    mov [rsp+16],rax             ; tx_active offset
+    mov rdx,r13
+    shl rdx,2
+    add rax,rdx
+    jc .invalid_saved
+    add rax,7
+    jc .invalid_saved
+    and rax,-8
+    mov [rsp+24],rax             ; tx_pos offset
+    mov rdx,r13
+    shl rdx,2
+    add rax,rdx
+    jc .invalid_saved
+    add rax,7
+    jc .invalid_saved
+    and rax,-8
+    mov [rsp+32],rax             ; tx_layers offset
+
+    mov eax,[rbx+kv_pool.layout+kv_layout.layers]
+    mov ecx,eax
+    mov rax,r13
+    mul rcx
+    test rdx,rdx
+    jnz .invalid_saved
+    cmp rax,1<<24                ; cap layer bitmap entries
+    ja .invalid_saved
+    shl rax,2
+    add rax,[rsp+32]
+    jc .invalid_saved
+    mov [rsp+40],rax             ; total mapping bytes
 
     xor edi,edi
+    mov rsi,rax
     mov edx,3
     mov r10d,0x22
     mov r8,-1
@@ -71,15 +109,24 @@ sb_kv_pool_slots_init:
     jae .full_saved
     mov rbp,rax
     mov [rbx+kv_pool.slot_mapping],rax
-    mov rax,rsi
+    mov rax,[rsp+40]
     mov [rbx+kv_pool.slot_mapping_bytes],rax
-    mov rax,[rsp]
     mov [rbx+kv_pool.slot_maps],rbp
+    mov rax,[rsp]
     lea rax,[rbp+rax]
     mov [rbx+kv_pool.slot_lengths],rax
     mov rax,[rsp+8]
     lea rax,[rbp+rax]
     mov [rbx+kv_pool.slot_versions],rax
+    mov rax,[rsp+16]
+    lea rax,[rbp+rax]
+    mov [rbx+kv_pool.slot_tx_active],rax
+    mov rax,[rsp+24]
+    lea rax,[rbp+rax]
+    mov [rbx+kv_pool.slot_tx_pos],rax
+    mov rax,[rsp+32]
+    lea rax,[rbp+rax]
+    mov [rbx+kv_pool.slot_tx_layers],rax
     mov [rbx+kv_pool.slot_count],r13d
     mov [rbx+kv_pool.max_tokens],r14d
     mov [rbx+kv_pool.pitch],r12d
@@ -99,7 +146,7 @@ sb_kv_pool_slots_init:
 .invalid_saved:
     mov rax,SB_INVALID
 .return:
-    add rsp,16
+    add rsp,48
     pop r15
     pop r14
     pop r13
@@ -122,6 +169,9 @@ sb_kv_slot_reserve_page:
     jae .invalid
     cmp edx,[rdi+kv_pool.pitch]
     jae .invalid
+    mov r10,[rdi+kv_pool.slot_tx_active]
+    cmp dword [r10+rsi*4],0
+    jne .invalid
     push rbx
     push rbp
     push r12
@@ -221,7 +271,9 @@ sb_kv_slot_commit_length:
     mov rbx,rdi
     mov r12d,esi
     mov r13d,edx
-    mov qword [rsp],0
+    mov r10,[rbx+kv_pool.slot_tx_active]
+    cmp dword [r10+r12*4],0
+    jne .invalid_saved
     mov r10,[rbx+kv_pool.slot_lengths]
     mov eax,[r10+r12*4]
     cmp r13d,eax
@@ -292,6 +344,10 @@ sb_kv_slot_truncate:
     mov rbx,rdi
     mov r12d,esi
     mov r13d,edx
+    mov r10,[rbx+kv_pool.slot_tx_active]
+    cmp dword [r10+r12*4],0
+    jne .invalid_saved
+    mov qword [rsp],0
     mov r10,[rbx+kv_pool.slot_lengths]
     mov ebp,[r10+r12*4]
     cmp r13d,ebp
@@ -386,6 +442,11 @@ sb_kv_slot_clone:
     mov ebp,esi                   ; destination
     mov r12d,edx                  ; source
     mov r13d,ecx                  ; prefix length
+    mov r10,[rbx+kv_pool.slot_tx_active]
+    cmp dword [r10+rbp*4],0
+    jne .invalid_saved
+    cmp dword [r10+r12*4],0
+    jne .invalid_saved
     mov r10,[rbx+kv_pool.slot_lengths]
     cmp r13d,[r10+r12*4]
     ja .invalid_saved
