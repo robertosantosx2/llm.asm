@@ -32,4 +32,12 @@ endstruc
 ; sb_kv_pool_cow(pool*, page, generation, u64 *new_generation) -> new page / error
 ; sb_kv_pool_page(pool*, page, generation, plane) -> borrowed page base / NULL
 ; A page borrow is synchronous and ends before any pool mutation.
+%ifdef KV_POOL_IMPLEMENTATION
+%define PKV_DECL global
+%else
+%define PKV_DECL extern
+%endif
+PKV_DECL sb_kv_pool_create, sb_kv_pool_destroy, sb_kv_pool_alloc
+PKV_DECL sb_kv_pool_retain, sb_kv_pool_release, sb_kv_pool_cow, sb_kv_pool_page
+%undef PKV_DECL
 %endif
