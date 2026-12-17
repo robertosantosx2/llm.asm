@@ -130,7 +130,7 @@ kv_paged_span_history:
     push r13
     push r14
     push r15
-    sub rsp,kv_span_request_size
+    sub rsp,kv_span_request_size + 4 ; pad request to keep SysV call sites 16-byte aligned
     mov rbx,rdi
     mov ebp,esi
     mov r12d,edx
@@ -160,7 +160,7 @@ kv_paged_span_history:
     mov rax,SB_INVALID
     ret
 .return:
-    add rsp,kv_span_request_size
+    add rsp,kv_span_request_size + 4
     pop r15
     pop r14
     pop r13
