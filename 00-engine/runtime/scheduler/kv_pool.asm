@@ -263,6 +263,7 @@ sb_kv_pool_alloc:
 sb_kv_pool_retain:
     test rdi,rdi
     jz .invalid
+    mov esi,esi
     cmp esi,[rdi+kv_pool.blocks]
     jae .invalid
     mov r10,[rdi+kv_pool.generations]
@@ -289,6 +290,7 @@ sb_kv_pool_retain:
 sb_kv_pool_release:
     test rdi,rdi
     jz .invalid
+    mov esi,esi
     cmp esi,[rdi+kv_pool.blocks]
     jae .invalid
     test rdx,rdx
@@ -361,7 +363,7 @@ sb_kv_pool_cow:
     rep movsb
     ; Copy the complete V page.
     mov r10,[rbx+kv_pool.v_pool]
-    mov rdi,r12
+    mov rdi,r14
     imul rdi,[rbx+kv_pool.page_bytes]
     add rdi,r10
     mov rsi,rbp
@@ -386,6 +388,7 @@ sb_kv_pool_cow:
 sb_kv_pool_page:
     test rdi,rdi
     jz .bad
+    mov esi,esi
     cmp esi,[rdi+kv_pool.blocks]
     jae .bad
     test rdx,rdx
