@@ -50,7 +50,7 @@ The additive helpers are implemented without reinterpreting the legacy opaque `k
 
 - `sb_kv_layout_init` and `sb_kv_layout_offset` define checked geometry and coordinate arithmetic.
 - `sb_kv_span` resolves one bounded read-only span using an explicit logical-page map and page-generation array.
-- The span resolver is deliberately not an allocator. Physical-page allocation, references, generations and COW are implemented by PR #22; logical slot maps, clone/truncate/release and versioning are implemented by PR #23. The all-layer transaction API is in PR #24 and remains subject to CI before merge.
+- The span resolver is deliberately not an allocator. Physical-page allocation, references, generations and COW are implemented by PR #22; logical slot maps, clone/truncate/release and versioning are implemented by PR #23. The all-layer transaction API is implemented by PR #24 and covered by native commit/abort regression tests.
 
 The legacy opaque-record ABI remains unchanged. The structured pool/slot/transaction APIs now back the opt-in single-slot transformer path; the legacy opaque `sb_plan`/`sb_complete` batch interface remains separate.
 
@@ -106,7 +106,7 @@ The initial executor can execute rows serially while proving correctness. Parall
 
 The runtime uses a separate structured-KV mode while preserving the existing opaque-record ABI unchanged.
 
-For Qwen3-0.6B, the source geometry is 28 layers, 8 KV heads, 128 FP32 elements per head, and 16 tokens per scheduler page. The proposed physical layout is two page pools (K and V), each indexed as:
+For Qwen3-0.6B, the source geometry is 28 layers, 8 KV heads, 128 FP32 elements per head, and 16 tokens per scheduler page. The selected physical layout uses two page pools (K and V), each indexed as:
 
 `[physical_page][layer][kv_head][token_in_page][head_dim]`
 
@@ -119,30 +119,19 @@ For this geometry:
 
 Implemented NASM API families include checked layout/span resolution (`sb_kv_layout_init`, `sb_kv_layout_offset`, `sb_kv_span`), paired pool/slot ownership (`sb_kv_pool_create`, `sb_kv_pool_slots_init`, `sb_kv_slot_clone`, `sb_kv_slot_truncate`, `sb_kv_slot_release`), and all-layer transactions (`sb_kv_slot_begin`, `sb_kv_slot_stage_layer`, `sb_kv_slot_tx_span`, `sb_kv_slot_commit`, `sb_kv_slot_abort`). The transformer exposes these through `kv_backend_paged_ops` and selects them only when `--paged-kv` is requested.
 
-The current single-slot path calls the structured slot/transaction APIs directly; it does not yet convert scheduler `work` rows into model execution.
+The current single-slot path calls the structured slot/transaction APIs directly; it does not yet convert scheduler `work` rows into model execution. The older proposed `sb_create_paged_kv` / `sb_complete_paged` work-row interface is not the active ABI: structured pool ownership and token transactions are separate APIs, while the legacy opaque-record ABI remains unchanged. Each layer writes its K/V vectors into the reserved page; the transaction exposes the current layer's staged token to attention and publishes the token only after all layers commit. Page COW copies both K and V planes as one atomic page ownership operation.
 
-```text
-sb_create_paged_kv(blocks, slots, max_tokens,
-                   n_layers, n_kv_heads, head_dim, element_bytes,
-                   cache_nodes) -> arena*
-sb_kv_page(arena, slot, layer, kv_head, is_v, logical_page)
-    -> borrowed read-only pointer to 16 head_dim vectors
-sb_complete_paged(arena, work, token_ids, k_stage, v_stage) -> status
-```
-
-The staging input is token-major for the work row, with each token containing all layers and KV heads in a documented canonical order. Completion scatters the staged K/V vectors into their page-local layer/head planes, updates token IDs, and publishes the new logical length only after all copies succeed. A failed completion must leave the row retryable and the slot's committed length unchanged. Page COW copies both K and V planes as one atomic page ownership operation.
-
-The attention path should process the logical sequence page by page. It can write scores into the existing per-head score buffer using each page's K span, apply one softmax over the full valid logical range (not one softmax per page), then accumulate V spans using those global probabilities. A future optimized kernel may use online-softmax merging, but it must be differential-tested against the two-pass reference first. Never concatenate pages into a hidden contiguous shadow cache in the production paged path.
+Paged attention processes the logical sequence page by page. It writes scores using each page's K span, applies one softmax over the full valid logical range (not one softmax per page), then accumulates V spans using those global probabilities. A future optimized kernel may use online-softmax merging, but it must be differential-tested against the two-pass reference first. The production paged path never concatenates pages into a hidden contiguous shadow cache.
 
 The implemented page layout keeps Qwen3 per-head vector access contiguous inside each page. Geometry, paired physical pools, slot ownership, all-layer transactions, paged attention and the opt-in single-slot transformer path are integrated. At a 2,048-token context, the paired K/V payload is 448 MiB; paged mode avoids allocating a second contiguous copy. Multi-slot executor scheduling, SGF event production, MSI validation and measured performance remain open gates.
 
-## Proposed implementation sequence
+## Remaining integration sequence
 
 1. **Scheduler storage owner — merged:** checked geometry/spans, paired K/V physical pools, page generations/refcounts/COW, logical slot maps, prefix clone, truncate/release and version fencing (PRs #18-#20, #22-#23).
-2. **All-layer token transaction — PR #24:** begin at the committed tail, stage K and V for each layer, expose only staged current-layer spans, commit only when every layer succeeds, and abort without advancing committed length.
-3. **Transformer KV backend boundary — PR #25:** route K/V writes and attention through a request-aware ops table. Keep contiguous storage as the default and differential oracle.
-4. **Forward-pass transaction lifecycle — PR #26:** begin before the layer loop, commit after all layers, abort on backend failure, and propagate errors to `run_tokens`.
-5. **Paged attention backend — PR #27:** implement transaction callbacks and page-wise causal attention with global softmax; resolve ordered page spans for each layer/head, read the current staged token through the transaction span, and accumulate V without building a hidden contiguous shadow cache. A native synthetic test validates a 17-token prefix across fragmented physical pages.
+2. **All-layer token transaction — PR #24 merged:** begin at the committed tail, stage K and V for each layer, expose only staged current-layer spans, commit only when every layer succeeds, and abort without advancing committed length.
+3. **Transformer KV backend boundary — PR #25 merged:** route K/V writes and attention through a request-aware ops table. Keep contiguous storage as the default and differential oracle.
+4. **Forward-pass transaction lifecycle — PR #26 merged:** begin before the layer loop, commit after all layers, abort on backend failure, and propagate errors to `run_tokens`.
+5. **Paged attention backend — PR #27 merged:** implement transaction callbacks and page-wise causal attention with global softmax; resolve ordered page spans for each layer/head, read the current staged token through the transaction span, and accumulate V without building a hidden contiguous shadow cache. A native synthetic test validates a 17-token prefix across fragmented physical pages.
 6. **Single-slot Qwen3 path — PR #28 merged:** integrate one slot, pool lifecycle, `--paged-kv`, chat reset and failure cleanup. CI proves exact 20-token prefill-logit parity across a page boundary, paged decode and chat reset. MSI validation remains pending.
 7. **Executor and SGF producer:** connect `sb_admit` / `sb_plan` / completion to causal execution; emit observer events only after successful scheduler transitions. Preserve single-owner semantics and reject stale work versions.
 8. **Multi-slot correctness:** prove interleaved requests, fairness, cancellation, slot reuse, COW, clone/truncate/release and allocation-failure rollback without cross-request KV contamination.
@@ -165,7 +154,7 @@ The implemented page layout keeps Qwen3 per-head vector access contiguous inside
 ## Non-goals for this design slice
 
 - No FFI or unsafe Rust is introduced here.
-- No scheduler hook is claimed to be live.
+- No `sb_plan`/`sb_complete` work-row producer or SGF observer hook is claimed to be live; the opt-in single-slot path calls structured slot/transaction APIs directly.
 - No KV pointer is exposed to SGF observers.
 - No change to tokenizer or sampling policy; `--paged-kv` is an explicit new CLI option and selects a different attention storage backend.
 - CI Qwen3-0.6B model parity and QEMU/GRUB validation are complete; no MSI-local or performance validation is claimed.
