@@ -16,8 +16,14 @@ gen1:   resq 1
 gen2:   resq 1
 gen3:   resq 1
 
+section .data
+failmsg: db "::error::structured KV pool regression failed at stage "
+fail_stage: db "00",10
+fail_len equ $-failmsg
+
 section .text
 _start:
+    mov r15d,1
     lea rdi,[rel layout]
     mov esi,2
     mov edx,2
@@ -32,6 +38,7 @@ _start:
     test rax,rax
     jz .fail
     mov [rel pool],rax
+    mov r15d,2
 
     ; Allocate first page; generation begins at one.
     mov rdi,rax
@@ -42,6 +49,7 @@ _start:
     mov r12d,eax
     cmp qword [rel gen0],1
     jne .fail
+    mov r15d,3
 
     ; Write distinct markers into both planes.
     mov rdi,[rel pool]
@@ -62,6 +70,7 @@ _start:
     jz .fail
     mov byte [rax],0x41
     mov byte [rax+1023],0x42
+    mov r15d,4
 
     ; Share then COW. The new page must copy K and V and have a new identity.
     mov rdi,[rel pool]
@@ -82,6 +91,7 @@ _start:
     je .fail
     cmp qword [rel gen1],1
     jne .fail
+    mov r15d,5
     mov rdi,[rel pool]
     mov esi,r13d
     mov rdx,[rel gen1]
@@ -104,6 +114,7 @@ _start:
     jne .fail
     cmp byte [rax+1023],0x42
     jne .fail
+    mov r15d,6
 
     ; Mutating the COW page must not alter the shared original.
     mov byte [rax],0x55
@@ -114,6 +125,7 @@ _start:
     call sb_kv_pool_page
     cmp byte [rax],0x41
     jne .fail
+    mov r15d,7
 
     ; Drop both original owners; stale generation and double release reject.
     mov rdi,[rel pool]
@@ -141,6 +153,7 @@ _start:
     call sb_kv_pool_release
     cmp rax,SB_INVALID
     jne .fail
+    mov r15d,8
 
     ; Reallocation may reuse the ID, but must advance its lifetime generation.
     mov rdi,[rel pool]
@@ -152,6 +165,7 @@ _start:
     jne .fail
     cmp qword [rel gen2],2
     jne .fail
+    mov r15d,9
 
     ; Exhaustion is explicit; releasing every live page restores capacity.
     mov rdi,[rel pool]
@@ -165,6 +179,7 @@ _start:
     call sb_kv_pool_alloc
     cmp rax,SB_FULL
     jne .fail
+    mov r15d,10
 
     mov rdi,[rel pool]
     mov esi,r13d
@@ -191,6 +206,7 @@ _start:
     call sb_kv_pool_retain
     cmp rax,SB_INVALID
     jne .fail
+    mov r15d,11
 
     mov rdi,[rel pool]
     call sb_kv_pool_destroy
@@ -204,6 +220,18 @@ _start:
     xor edi,edi
     jmp .exit
 .fail:
+    mov eax,r15d
+    xor edx,edx
+    mov ecx,10
+    div ecx
+    add al,'0'
+    add dl,'0'
+    mov [rel fail_stage],ax
+    mov eax,1
+    mov edi,1
+    lea rsi,[rel failmsg]
+    mov edx,fail_len
+    syscall
     mov edi,1
 .exit:
     mov eax,60
