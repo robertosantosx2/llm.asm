@@ -18,8 +18,14 @@ g3: resq 1
 g4: resq 1
 g5: resq 1
 
+section .data
+failmsg: db "::error::structured KV slot regression failed at stage "
+fail_stage: db "00",10
+fail_len equ $-failmsg
+
 section .text
 _start:
+    mov ebp,1
     lea rdi,[rel layout]
     mov esi,2
     mov edx,2
@@ -34,12 +40,14 @@ _start:
     test rax,rax
     jz .fail
     mov [rel pool],rax
+    mov ebp,2
     mov rdi,rax
     mov esi,3
     mov edx,48
     call sb_kv_pool_slots_init
     test rax,rax
     jnz .fail
+    mov ebp,3
 
     ; Reserve logical pages in non-adjacent order; physical IDs are allocator-local.
     mov rdi,[rel pool]
@@ -72,6 +80,7 @@ _start:
     je .fail
     cmp r13d,r14d
     je .fail
+    mov ebp,4
 
     ; Seed both planes on the first logical page.
     mov rdi,[rel pool]
@@ -108,6 +117,7 @@ _start:
     call sb_kv_slot_version
     cmp rax,1
     jne .fail
+    mov ebp,5
 
     ; Clone a 33-token prefix into slot 1; source and destination share all pages.
     mov rdi,[rel pool]
@@ -122,6 +132,7 @@ _start:
     call sb_kv_slot_length
     cmp eax,33
     jne .fail
+    mov ebp,6
 
     ; A write reservation on shared logical page 0 must COW both K and V.
     mov rdi,[rel pool]
@@ -132,6 +143,7 @@ _start:
     test rax,rax
     js .fail
     mov r15d,eax
+    mov ebp,7
     cmp r15d,r12d
     je .fail
     mov rdi,[rel pool]
@@ -154,6 +166,7 @@ _start:
     cmp byte [rax],0x22
     jne .fail
     mov byte [rax],0x44
+    mov ebp,8
 
     ; The source slot's original page must remain unchanged in both planes.
     mov rdi,[rel pool]
@@ -170,6 +183,7 @@ _start:
     call sb_kv_pool_page
     cmp byte [rax],0x22
     jne .fail
+    mov ebp,9
 
     ; Truncate clone to one page; release source then clone and reclaim all pages.
     mov rdi,[rel pool]
@@ -183,6 +197,7 @@ _start:
     call sb_kv_slot_length
     cmp eax,16
     jne .fail
+    mov ebp,10
     mov rdi,[rel pool]
     xor esi,esi
     call sb_kv_slot_release
@@ -196,6 +211,7 @@ _start:
     mov rax,[rel pool]
     cmp dword [rax+kv_pool.free_count],4
     jne .fail
+    mov ebp,11
 
     mov rdi,[rel pool]
     call sb_kv_pool_destroy
@@ -209,6 +225,19 @@ _start:
     xor edi,edi
     jmp .exit
 .fail:
+    mov eax,ebp
+    xor edx,edx
+    mov ecx,10
+    div ecx
+    add al,'0'
+    add dl,'0'
+    mov [rel fail_stage],al
+    mov [rel fail_stage+1],dl
+    mov eax,1
+    mov edi,1
+    lea rsi,[rel failmsg]
+    mov edx,fail_len
+    syscall
     mov edi,1
 .exit:
     mov eax,60
