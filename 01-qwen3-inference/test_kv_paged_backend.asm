@@ -9,6 +9,19 @@ extern kv_backend_paged_ops
 section .rodata
 ok: db "PASS paged backend global softmax across physical-page boundary and abort",10
 ok_len equ $-ok
+tr_init: db "I"
+tr_begin: db "B"
+tr_store: db "S"
+tr_attn: db "A"
+tr_commit: db "C"
+
+%macro TRACE 1
+    mov eax,1
+    mov edi,1
+    lea rsi,[rel %1]
+    mov edx,1
+    syscall
+%endmacro
 expected8: dd 8.0
 tolerance: dd 0.001
 abs_mask: dd 0x7fffffff,0x7fffffff,0x7fffffff,0x7fffffff
@@ -56,6 +69,7 @@ _start:
     test rax,rax
     jnz .fail
     mov ebp,2
+    TRACE tr_init
 
     ; Wire a minimal transformer context to the scheduler-owned pool.
     mov rax,[rel pool]
@@ -105,6 +119,7 @@ _start:
     test rax,rax
     js .fail
     mov ebp,3
+    TRACE tr_store
 
     lea rdi,[rel ctx]
     mov rsi,[rel pool]
@@ -114,6 +129,7 @@ _start:
     test rax,rax
     js .fail
     mov ebp,4
+    TRACE tr_attn
 
     lea rdi,[rel ctx]
     mov rsi,[rel pool]
@@ -125,6 +141,7 @@ _start:
     test rax,rax
     js .fail
     mov ebp,5
+    TRACE tr_commit
 
     cmp r12d,16
     jne .commit
