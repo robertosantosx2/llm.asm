@@ -268,7 +268,6 @@ sb_kv_slot_commit_length:
     mov rbx,rdi
     mov r12d,esi
     mov r13d,edx
-    mov qword [rsp],0
     mov r10,[rbx+kv_pool.slot_lengths]
     mov eax,[r10+r12*4]
     cmp r13d,eax
@@ -339,6 +338,7 @@ sb_kv_slot_truncate:
     mov rbx,rdi
     mov r12d,esi
     mov r13d,edx
+    mov qword [rsp],0
     mov r10,[rbx+kv_pool.slot_lengths]
     mov ebp,[r10+r12*4]
     cmp r13d,ebp
