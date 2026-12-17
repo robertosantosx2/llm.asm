@@ -62,6 +62,7 @@ _start:
     mov [rel ctx+CTX_KV_USER],rax
     mov qword [rel ctx+CTX_KV_SLOT],0
     mov qword [rel ctx+CTX_KV_VERSION],0
+    mov qword [rel ctx+CTX_N_LAYERS],1
     mov qword [rel ctx+CTX_N_HEADS],1
     mov qword [rel ctx+CTX_N_KV_HEADS],1
     mov qword [rel ctx+CTX_HEAD_DIM],32
