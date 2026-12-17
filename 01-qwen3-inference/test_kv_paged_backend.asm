@@ -27,12 +27,12 @@ v_vec: resd 32
 att_out: resd 32
 att_scores: resd 32
 
-failmsg: db "::error::paged KV backend test failed at stage "
-fail_stage: db "00",10
-fail_len equ $-failmsg
+section .data
+dummy_writable: dq 0
 
 section .text
 _start:
+    mov qword [rel dummy_writable],0
     mov ebp,1
     ; One layer/head, head_dim=4 FP32, two physical pages, 32-token slot.
     lea rdi,[rel layout]
