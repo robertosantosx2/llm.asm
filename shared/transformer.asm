@@ -91,6 +91,8 @@ transformer_paged_init:
     push    r13
     push    r14
     mov     r12d, edi
+    cmp     qword [rel g_kv_paged_requested], 1
+    jne     .invalid_saved
     lea     rbx, [rel g_ctx]
     cmp     r12, [rbx + CTX_MAX_SEQ]
     ja      .invalid_saved
@@ -180,6 +182,7 @@ transformer_paged_reset:
     xor     esi, esi
     call    sb_kv_slot_version
     mov     [rel g_ctx + CTX_KV_VERSION], rax
+    xor     eax, eax
 .done:
     pop     rbx
     ret
