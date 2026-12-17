@@ -221,6 +221,7 @@ sb_kv_slot_commit_length:
     mov rbx,rdi
     mov r12d,esi
     mov r13d,edx
+    mov qword [rsp],0
     mov r10,[rbx+kv_pool.slot_lengths]
     mov eax,[r10+r12*4]
     cmp r13d,eax
@@ -322,26 +323,15 @@ sb_kv_slot_truncate:
     test rax,rax
     jnz .invalid_saved
     mov dword [r15+r14*4],NO_PARENT
+    mov qword [rsp],1
 .next:
     inc r14d
     jmp .loop
 .publish:
     cmp r13d,ebp
     jne .changed
-    ; A no-length-change truncate can still have released reserved tail pages.
-    mov r10,[rbx+kv_pool.slot_maps]
-    mov eax,r12d
-    imul rax,[rbx+kv_pool.pitch]
-    lea r10,[r10+rax*4]
-    mov ecx,[rbx+kv_pool.pitch]
-    xor edx,edx
-.scan:
-    cmp edx,ecx
-    jae .ok
-    cmp dword [r10+rdx*4],NO_PARENT
-    jne .changed
-    inc edx
-    jmp .scan
+    cmp qword [rsp],0
+    je .ok
 .changed:
     mov r10,[rbx+kv_pool.slot_lengths]
     mov [r10+r12*4],r13d
