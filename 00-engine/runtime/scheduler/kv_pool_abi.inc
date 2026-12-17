@@ -21,6 +21,15 @@ struc kv_pool
  .generation_bytes: resq 1
  .stack_bytes:   resq 1
  .data_bytes:    resq 1
+ .slot_count:    resd 1
+ .max_tokens:    resd 1
+ .pitch:         resd 1
+ .slot_pad:      resd 1
+ .slot_mapping:  resq 1
+ .slot_mapping_bytes: resq 1
+ .slot_maps:     resq 1       ; u32[slot_count][pitch]
+ .slot_lengths:  resq 1       ; u32[slot_count]
+ .slot_versions: resq 1       ; u64[slot_count]
  .layout:        resb kv_layout_size
 endstruc
 
