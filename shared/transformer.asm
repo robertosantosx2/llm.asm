@@ -51,6 +51,7 @@ global g_ctx
 global model_init
 global model_free
 global transformer_forward
+global transformer_set_kv_backend
 %if FAST_Q8
 global gqa_attn_range
 %endif
@@ -76,6 +77,11 @@ model_init:
     sub     rsp, STAT_SIZE + 8          ; 6 pushes (48) + 152 + 8(ret) = 208 (16B aligned)
 
     lea     rbx, [rel g_ctx]
+    lea     rax, [rel kv_backend_contiguous_ops]
+    mov     [rbx + CTX_KV_BACKEND], rax
+    mov     qword [rbx + CTX_KV_USER], 0
+    mov     qword [rbx + CTX_KV_SLOT], -1
+    mov     qword [rbx + CTX_KV_VERSION], 0
 %ifdef BARE_METAL
     mov     r15, rdi                    ; base ptr in physical RAM
     mov     r14, rsi                    ; size
@@ -571,186 +577,27 @@ transformer_forward:
     mov     r8,  [rbx + CTX_HEAD_DIM]
     call    rope_apply_avx2
 
-    ; --- 3e. Store K, V at contiguous cache[l, kv_h, pos, head_dim] ---
-    ; layer_kv_base_bytes = l * max_seq * kv_dim * 4
-    mov     rax, [rsp + 16]             ; l
-    imul    rax, [rbx + CTX_MAX_SEQ]
-    imul    rax, [rbx + CTX_KV_DIM]
-    shl     rax, 2
-    mov     [rsp + 120], rax
+    ; --- 3e. Store K/V through the request-aware backend boundary ---
+    mov     rax, [rbx + CTX_KV_BACKEND]
+    mov     rdi, rbx
+    mov     rsi, [rbx + CTX_KV_USER]
+    mov     rdx, [rsp + 16]             ; layer
+    mov     rcx, [rsp + 0]              ; position
+    call    [rax + KV_OP_STORE_LAYER]
+    test    rax, rax
+    js      .kv_backend_error
 
-%if FAST_Q8
-    ; Head-major contiguous KV layout: cache[l, kv_h, pos, head_dim]
-    ; Eliminates 4KB L1D set aliasing & TLB thrashing across timesteps!
-    mov     r14, [rbx + CTX_HEAD_DIM]
-    shl     r14, 2                      ; head_bytes (512)
-    mov     r15, [rbx + CTX_MAX_SEQ]
-    imul    r15, r14                    ; kv_head_stride = max_seq * head_bytes
-    mov     rcx, [rsp + 0]              ; pos
-    imul    rcx, r14                    ; pos_off = pos * head_bytes
-    add     rax, rcx                    ; layer_kv_base + pos_off
-
-    mov     rdi, [rbx + CTX_BUF_K_CACHE]
-    add     rdi, rax
-    mov     rdx, [rbx + CTX_BUF_V_CACHE]
-    add     rdx, rax
-    mov     rsi, [rbx + CTX_BUF_K]
-    mov     r8,  [rbx + CTX_BUF_V]
-    mov     r12, [rbx + CTX_N_KV_HEADS]
-.kv_head_lp:
-    xor     r9d, r9d
-.kv_copy_lp:
-    cmp     r9, r14
-    jae     .kv_head_next
-    vmovups ymm0, [rsi + r9]
-    vmovups ymm1, [r8 + r9]
-    vmovups [rdi + r9], ymm0
-    vmovups [rdx + r9], ymm1
-    add     r9, 32
-    jmp     .kv_copy_lp
-.kv_head_next:
-    add     rsi, r14
-    add     r8,  r14
-    add     rdi, r15
-    add     rdx, r15
-    dec     r12
-    jnz     .kv_head_lp
-
-    ; --- 3f. Parallel GQA Attention over heads h = 0 .. n_heads - 1 ---
-    mov     rdi, [rsp + 120]            ; layer_kv_base
-    mov     rsi, [rsp + 0]              ; pos
-    mov     edx, [rsp + 116]            ; gqa_ratio (upper 32 bits)
-    shl     rdx, 32
-    mov     eax, [rsp + 112]            ; att_scale float32 bits (lower 32 bits)
-    or      rdx, rax
-    mov     rcx, [rbx + CTX_N_HEADS]
-    call    tp_gqa_attn
-%else
-    ; Legacy layout: cache[l, pos, kv_h, head_dim]
-    mov     rcx, [rsp + 0]              ; pos
-    imul    rcx, [rbx + CTX_KV_DIM]
-    shl     rcx, 2
-    add     rax, rcx                    ; total byte offset into k_cache / v_cache
-
-    mov     rdi, [rbx + CTX_BUF_K_CACHE]
-    add     rdi, rax
-    mov     rsi, [rbx + CTX_BUF_K]
-    mov     rdx, [rbx + CTX_BUF_V_CACHE]
-    add     rdx, rax
-    mov     r8,  [rbx + CTX_BUF_V]
-    mov     rcx, [rbx + CTX_KV_DIM]
-    shl     rcx, 2                      ; kv_bytes
-    xor     r9d, r9d
-.kv_copy_lp:
-    cmp     r9, rcx
-    jae     .kv_copy_done
-    vmovups ymm0, [rsi + r9]
-    vmovups ymm1, [r8 + r9]
-    vmovups [rdi + r9], ymm0
-    vmovups [rdx + r9], ymm1
-    add     r9, 32
-    jmp     .kv_copy_lp
-.kv_copy_done:
-
-    ; --- 3f. GQA Attention over all heads h = 0 .. n_heads - 1 ---
-    xor     r12d, r12d                  ; h = 0
-.head_lp:
-    cmp     r12, [rbx + CTX_N_HEADS]
-    jae     .att_done
-
-    ; kv_h = h / gqa_ratio
-    mov     eax, r12d
-    xor     edx, edx
-    div     dword [rsp + 116]           ; eax = kv_h
-    imul    rax, [rbx + CTX_HEAD_DIM]
-    shl     rax, 2                      ; kv_h_bytes = kv_h * head_dim * 4
-    mov     r13, rax                    ; r13 = kv_h_bytes
-
-    ; q_head = buf_q + h * head_dim * 4
-    mov     rax, r12
-    imul    rax, [rbx + CTX_HEAD_DIM]
-    shl     rax, 2
-    mov     r14, [rbx + CTX_BUF_Q]
-    add     r14, rax                    ; r14 = q_head
-
-    ; Compute attention scores[0..pos]: dot(q_head, k_cache[l, t, kv_h]) * att_scale
-    mov     r15, [rbx + CTX_BUF_K_CACHE]
-    add     r15, [rsp + 120]            ; layer_k_base
-    add     r15, r13                    ; k_ptr for t = 0
-    mov     rbp, [rbx + CTX_KV_DIM]
-    shl     rbp, 2                      ; step per timestep t = kv_dim * 4
-
-    xor     ecx, ecx                    ; t = 0
-    mov     r11, [rbx + CTX_BUF_ATT_SCR]
-.score_lp:
-    cmp     rcx, [rsp + 0]
-    ja      .scores_done
-    push    rcx
-    push    r11                         ; 2 pushes -> 16B aligned
-    mov     rdi, r14                    ; q_head
-    mov     rsi, r15                    ; k_vec
-    mov     rdx, [rbx + CTX_HEAD_DIM]
-    call    dot_f32_avx2                ; xmm0 = dot
-    pop     r11
-    pop     rcx
-    vmulss  xmm0, xmm0, [rsp + 112]     ; * att_scale
-    vmovss  [r11 + rcx*4], xmm0
-    add     r15, rbp
-    inc     rcx
-    jmp     .score_lp
-
-.scores_done:
-    ; Softmax scores[0..pos] (length = pos + 1)
-    mov     rdi, [rbx + CTX_BUF_ATT_SCR]
-    mov     rsi, [rsp + 0]
-    inc     rsi
-    call    softmax_avx2
-
-    ; Zero att_head = buf_att_out + h * head_dim * 4
-    mov     rax, r12
-    imul    rax, [rbx + CTX_HEAD_DIM]
-    shl     rax, 2
-    mov     r14, [rbx + CTX_BUF_ATT_OUT]
-    add     r14, rax                    ; r14 = att_head
-
-    mov     rcx, [rbx + CTX_HEAD_DIM]
-    shl     rcx, 2
-    vxorps  ymm0, ymm0, ymm0
-    xor     eax, eax
-.zero_att:
-    cmp     rax, rcx
-    jae     .val_accum
-    vmovups [r14 + rax], ymm0
-    add     rax, 32
-    jmp     .zero_att
-
-.val_accum:
-    ; Weighted sum of V vectors: att_head += probs[t] * v_cache[l, t, kv_h]
-    mov     r15, [rbx + CTX_BUF_V_CACHE]
-    add     r15, [rsp + 120]
-    add     r15, r13                    ; v_ptr for t = 0
-    xor     ecx, ecx
-    mov     r11, [rbx + CTX_BUF_ATT_SCR]
-.val_lp:
-    cmp     rcx, [rsp + 0]
-    ja      .head_next
-    vmovss  xmm0, [r11 + rcx*4]         ; prob[t]
-    push    rcx
-    push    r11
-    mov     rdi, r14                    ; att_head
-    mov     rsi, r15                    ; v_vec
-    mov     rdx, [rbx + CTX_HEAD_DIM]
-    call    saxpy_f32_avx2
-    pop     r11
-    pop     rcx
-    add     r15, rbp
-    inc     rcx
-    jmp     .val_lp
-
-.head_next:
-    inc     r12
-    jmp     .head_lp
-%endif
+    ; --- 3f. Attention through the same backend boundary ---
+    mov     rax, [rbx + CTX_KV_BACKEND]
+    mov     rdi, rbx
+    mov     rsi, [rbx + CTX_KV_USER]
+    mov     rdx, [rsp + 16]             ; layer
+    mov     rcx, [rsp + 0]              ; position
+    mov     r8d, [rsp + 116]            ; GQA ratio
+    mov     r9d, [rsp + 112]            ; attention scale bits
+    call    [rax + KV_OP_ATTENTION]
+    test    rax, rax
+    js      .kv_backend_error
 
 .att_done:
     ; --- 3g. Output projection + residual: buf_x += o_proj @ buf_att_out ---
@@ -825,7 +672,249 @@ transformer_forward:
     call    tp_matmul_q8_0
 
 .done:
+    xor     eax, eax
     add     rsp, 136
+    pop     r15
+    pop     r14
+    pop     r13
+    pop     r12
+    pop     rbp
+    pop     rbx
+    ret
+
+.kv_backend_error:
+    add     rsp, 136
+    pop     r15
+    pop     r14
+    pop     r13
+    pop     r12
+    pop     rbp
+    pop     rbx
+    ret
+
+; Set the request-aware KV backend for this transformer context.
+; rdi=ctx, rsi=ops table, rdx=opaque backend owner, rcx=slot, r8=slot version.
+transformer_set_kv_backend:
+    test    rdi, rdi
+    jz      .invalid
+    test    rsi, rsi
+    jz      .invalid
+    cmp     qword [rsi + KV_OP_STORE_LAYER], 0
+    je      .invalid
+    cmp     qword [rsi + KV_OP_ATTENTION], 0
+    je      .invalid
+    mov     [rdi + CTX_KV_BACKEND], rsi
+    mov     [rdi + CTX_KV_USER], rdx
+    mov     [rdi + CTX_KV_SLOT], rcx
+    mov     [rdi + CTX_KV_VERSION], r8
+    xor     eax, eax
+    ret
+.invalid:
+    mov     rax, -1
+    ret
+
+; Contiguous backend store operation.
+; rdi=ctx, rsi=user, rdx=layer, rcx=position.
+kv_contiguous_store_layer:
+    push    rbx
+    push    rbp
+    push    r12
+    push    r13
+    push    r14
+    push    r15
+    sub     rsp, 8
+    mov     rbx, rdi
+    mov     r12, rdx                    ; layer
+    mov     r13, rcx                    ; position
+
+    mov     rax, r12
+    imul    rax, [rbx + CTX_MAX_SEQ]
+    imul    rax, [rbx + CTX_KV_DIM]
+    shl     rax, 2                      ; layer base bytes
+%if FAST_Q8
+    mov     r14, [rbx + CTX_HEAD_DIM]
+    shl     r14, 2                      ; head_bytes
+    mov     r15, [rbx + CTX_MAX_SEQ]
+    imul    r15, r14                    ; kv_head_stride
+    mov     rcx, r13
+    imul    rcx, r14
+    add     rax, rcx
+    mov     rdi, [rbx + CTX_BUF_K_CACHE]
+    add     rdi, rax
+    mov     rdx, [rbx + CTX_BUF_V_CACHE]
+    add     rdx, rax
+    mov     rsi, [rbx + CTX_BUF_K]
+    mov     r8,  [rbx + CTX_BUF_V]
+    mov     r12, [rbx + CTX_N_KV_HEADS]
+.kv_head_lp:
+    xor     r9d, r9d
+.kv_copy_lp:
+    cmp     r9, r14
+    jae     .kv_head_next
+    vmovups ymm0, [rsi + r9]
+    vmovups ymm1, [r8 + r9]
+    vmovups [rdi + r9], ymm0
+    vmovups [rdx + r9], ymm1
+    add     r9, 32
+    jmp     .kv_copy_lp
+.kv_head_next:
+    add     rsi, r14
+    add     r8, r14
+    add     rdi, r15
+    add     rdx, r15
+    dec     r12
+    jnz     .kv_head_lp
+%else
+    mov     rcx, r13
+    imul    rcx, [rbx + CTX_KV_DIM]
+    shl     rcx, 2
+    add     rax, rcx
+    mov     rdi, [rbx + CTX_BUF_K_CACHE]
+    add     rdi, rax
+    mov     rdx, [rbx + CTX_BUF_V_CACHE]
+    add     rdx, rax
+    mov     rsi, [rbx + CTX_BUF_K]
+    mov     r8,  [rbx + CTX_BUF_V]
+    mov     rcx, [rbx + CTX_KV_DIM]
+    shl     rcx, 2
+    xor     r9d, r9d
+.kv_copy_lp:
+    cmp     r9, rcx
+    jae     .kv_copy_done
+    vmovups ymm0, [rsi + r9]
+    vmovups ymm1, [r8 + r9]
+    vmovups [rdi + r9], ymm0
+    vmovups [rdx + r9], ymm1
+    add     r9, 32
+    jmp     .kv_copy_lp
+.kv_copy_done:
+%endif
+    xor     eax, eax
+    add     rsp, 8
+    pop     r15
+    pop     r14
+    pop     r13
+    pop     r12
+    pop     rbp
+    pop     rbx
+    ret
+
+; Contiguous backend attention operation.
+; rdi=ctx, rsi=user, rdx=layer, rcx=position, r8d=GQA ratio, r9d=att_scale bits.
+kv_contiguous_attention:
+    push    rbx
+    push    rbp
+    push    r12
+    push    r13
+    push    r14
+    push    r15
+    sub     rsp, 40
+    mov     rbx, rdi
+    mov     [rsp + 8], rcx             ; position
+    mov     [rsp + 16], r9d            ; att_scale bits
+    mov     [rsp + 20], r8d            ; GQA ratio
+    mov     rax, rdx
+    imul    rax, [rbx + CTX_MAX_SEQ]
+    imul    rax, [rbx + CTX_KV_DIM]
+    shl     rax, 2
+    mov     [rsp], rax                 ; layer base bytes
+%if FAST_Q8
+    mov     rdi, rax
+    mov     rsi, [rsp + 8]
+    mov     edx, [rsp + 20]
+    shl     rdx, 32
+    mov     eax, [rsp + 16]
+    or      rdx, rax
+    mov     rcx, [rbx + CTX_N_HEADS]
+    call    tp_gqa_attn
+%else
+    mov     rbp, [rbx + CTX_HEAD_DIM]
+    shl     rbp, 2                     ; head bytes
+    mov     rax, [rbx + CTX_KV_DIM]
+    shl     rax, 2
+    mov     [rsp + 24], rax            ; timestep stride
+    xor     r12d, r12d                 ; query head
+.head_lp:
+    cmp     r12, [rbx + CTX_N_HEADS]
+    jae     .att_done
+    mov     eax, r12d
+    xor     edx, edx
+    div     dword [rsp + 20]           ; KV head = query head / GQA ratio
+    imul    rax, [rbx + CTX_HEAD_DIM]
+    shl     rax, 2
+    mov     r13, rax                   ; KV head byte offset
+
+    mov     rax, r12
+    imul    rax, rbp
+    mov     r14, [rbx + CTX_BUF_Q]
+    add     r14, rax                   ; q_head
+    mov     r15, [rbx + CTX_BUF_K_CACHE]
+    add     r15, [rsp]
+    add     r15, r13                   ; K at timestep zero
+    mov     r11, [rbx + CTX_BUF_ATT_SCR]
+    xor     ecx, ecx
+.score_lp:
+    cmp     rcx, [rsp + 8]
+    ja      .scores_done
+    push    rcx
+    push    r11
+    mov     rdi, r14
+    mov     rsi, r15
+    mov     rdx, [rbx + CTX_HEAD_DIM]
+    call    dot_f32_avx2
+    pop     r11
+    pop     rcx
+    vmulss  xmm0, xmm0, [rsp + 16]
+    vmovss  [r11 + rcx*4], xmm0
+    add     r15, [rsp + 24]
+    inc     rcx
+    jmp     .score_lp
+.scores_done:
+    mov     rdi, r11
+    mov     rsi, [rsp + 8]
+    inc     rsi
+    call    softmax_avx2
+    mov     r11, [rbx + CTX_BUF_ATT_SCR]
+
+    mov     rax, r12
+    imul    rax, rbp
+    mov     r14, [rbx + CTX_BUF_ATT_OUT]
+    add     r14, rax
+    vxorps  ymm0, ymm0, ymm0
+    xor     eax, eax
+.zero_att:
+    cmp     rax, rbp
+    jae     .val_accum
+    vmovups [r14 + rax], ymm0
+    add     rax, 32
+    jmp     .zero_att
+.val_accum:
+    mov     r15, [rbx + CTX_BUF_V_CACHE]
+    add     r15, [rsp]
+    add     r15, r13
+    xor     ecx, ecx
+.val_lp:
+    cmp     rcx, [rsp + 8]
+    ja      .head_next
+    vmovss  xmm0, [r11 + rcx*4]
+    push    rcx
+    push    r11
+    mov     rdi, r14
+    mov     rsi, r15
+    mov     rdx, [rbx + CTX_HEAD_DIM]
+    call    saxpy_f32_avx2
+    pop     r11
+    pop     rcx
+    add     r15, [rsp + 24]
+    inc     rcx
+    jmp     .val_lp
+.head_next:
+    inc     r12
+    jmp     .head_lp
+.att_done:
+%endif
+    xor     eax, eax
+    add     rsp, 40
     pop     r15
     pop     r14
     pop     r13
@@ -977,6 +1066,11 @@ gqa_attn_range:
 %endif
 
 section .rodata
+align 8
+kv_backend_contiguous_ops:
+    dq kv_contiguous_store_layer
+    dq kv_contiguous_attention
+
 align 4
 t_one: dd 1.0
 

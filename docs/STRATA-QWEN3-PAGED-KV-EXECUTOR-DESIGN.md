@@ -3,20 +3,21 @@
 **Status:** source-audited design; no runtime integration or performance claim.  
 **Upstream scheduler:** llm.asm PR #14, commit `3522596a2c73af16fede0ddc2e085dd97a8d3b07`.  
 **SGF adapter:** sgf-rs PR #117, merged as `7e97f8b5c87ffe893400c33ec5c013e5d197bda6`.
-**Scheduler progress:** llm.asm PRs [#18](https://github.com/robertosantosx2/llm.asm/pull/18), [#19](https://github.com/robertosantosx2/llm.asm/pull/19), [#20](https://github.com/robertosantosx2/llm.asm/pull/20), [#22](https://github.com/robertosantosx2/llm.asm/pull/22) and [#23](https://github.com/robertosantosx2/llm.asm/pull/23) are merged; [#24](https://github.com/robertosantosx2/llm.asm/pull/24) adds the all-layer token transaction and is under CI.
+**Scheduler progress:** llm.asm PRs [#18](https://github.com/robertosantosx2/llm.asm/pull/18), [#19](https://github.com/robertosantosx2/llm.asm/pull/19), [#20](https://github.com/robertosantosx2/llm.asm/pull/20), [#22](https://github.com/robertosantosx2/llm.asm/pull/22), [#23](https://github.com/robertosantosx2/llm.asm/pull/23) and [#24](https://github.com/robertosantosx2/llm.asm/pull/24) are merged; [#25](https://github.com/robertosantosx2/llm.asm/pull/25) introduces the request-aware transformer KV backend boundary.
 
 ## Implementation checkpoint (2026-12-17)
 
-The scheduler-side structured storage foundation is now implemented on `main`:
+The scheduler-side structured storage foundation is implemented on `main`, and the transformer boundary is now being refactored:
 
 - PRs #18-#20 add checked page-major geometry, the normative physical-page-major layout and bounded read-only page-span resolution.
 - PR #22 adds paired K/V physical pools with refcounts, 64-bit lifetime generations and full-page paired COW.
 - PR #23 adds logical slot maps, exclusive page reservation, prefix clone, truncate/release and a committed-length visibility fence.
-- PR #24 (under CI) adds begin/stage-layer/commit/abort for one token, with per-layer K/V staging and a visibility fence that requires every model layer to complete.
+- PR #24 adds begin/stage-layer/commit/abort for one token, with per-layer K/V staging and a visibility fence that requires every model layer to complete.
+- PR #25 (under CI) moves K/V writes and attention behind a request-aware ops table; the contiguous implementation remains the default. The context now carries an opaque backend owner, slot and expected slot version.
 
 The merged storage-owner changes have native regression coverage for fragmented physical page IDs, COW isolation, clone/truncate/release and pool reclamation. The PR #24 tests additionally exercise staged-layer visibility, duplicate-stage rejection, incomplete commit, abort and retry. GitHub CI also runs the Qwen3-0.6B QEMU smoke path.
 
-None of these scheduler-side changes are connected to `transformer_forward` or `run_tokens` yet. The live Qwen3 inference path remains contiguous; no MSI-local or performance validation is claimed.
+The new ops boundary is currently backed only by the existing contiguous implementation. No paged backend is selected, and `run_tokens` still executes the contiguous path. No MSI-local or performance validation is claimed.
 
 ## Executive finding
 
@@ -62,7 +63,7 @@ The former layer-major alternative is deferred. The decision and its rationale a
 
 ### 3. Introduce a request-aware transformer boundary
 
-The current `transformer_forward(token_id, pos, compute_logits)` has no slot or KV backend. Define an internal request context carrying:
+The `transformer_forward(token_id, pos, compute_logits)` path now dispatches K/V store and attention through a backend ops table. The context carries:
 
 - scheduler arena/owner handle;
 - slot ID and expected slot version;
@@ -70,7 +71,7 @@ The current `transformer_forward(token_id, pos, compute_logits)` has no slot or 
 - staging storage for the current token's per-layer K/V;
 - model/KV-layout identity.
 
-The current contiguous backend should continue to satisfy this boundary, so the existing inference path remains a differential oracle. The paged backend must reject stale slot versions and invalid positions before reading or writing KV.
+The contiguous backend currently satisfies this boundary and remains the default differential oracle. A future paged backend must reject stale slot versions and invalid positions before reading or writing KV. PR #25 does not implement that paged backend.
 
 ### 4. Preserve causal write/read order
 
@@ -134,7 +135,7 @@ This proposal makes the current memory footprint explicit and keeps the existing
 
 1. **Scheduler storage owner — merged:** checked geometry/spans, paired K/V physical pools, page generations/refcounts/COW, logical slot maps, prefix clone, truncate/release and version fencing (PRs #18-#20, #22-#23).
 2. **All-layer token transaction — PR #24:** begin at the committed tail, stage K and V for each layer, expose only staged current-layer spans, commit only when every layer succeeds, and abort without advancing committed length.
-3. **Transformer KV backend boundary:** route contiguous cache reads/writes through a request-aware internal backend without changing numerical behavior. Keep contiguous storage as the default and differential oracle.
+3. **Transformer KV backend boundary — PR #25:** route contiguous K/V writes and attention through a request-aware ops table without changing numerical behavior. Keep contiguous storage as the default and differential oracle; paged ops remain future work.
 4. **Paged attention backend:** resolve ordered page spans for each layer/head, stage the current token causally, compute scores over all valid positions with one global softmax, and accumulate V without building a hidden contiguous shadow cache.
 5. **Single-slot Qwen3 path:** integrate one slot and prove exact token parity plus per-position logit parity for prefill and decode, including partial and full page boundaries.
 6. **Executor and SGF producer:** connect `sb_admit` / `sb_plan` / completion to causal execution; emit observer events only after successful scheduler transitions. Preserve single-owner semantics and reject stale work versions.

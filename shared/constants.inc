@@ -102,7 +102,7 @@
 %define MAX_PROMPT_TOKENS   8192
 %define MAX_GEN_TOKENS      8192
 
-; --- Runtime Context Struct (g_ctx, 256 bytes in .bss) ---
+; --- Runtime Context Struct (g_ctx, 416 bytes in .bss) ---
 %define CTX_MMAP_BASE       0
 %define CTX_MMAP_SIZE       8
 %define CTX_ARENA_BASE      16
@@ -156,4 +156,14 @@
 %define CTX_BUF_PROBS       360
 %define CTX_FP16_SCALES     368         ; uint32: 0 = v1 fp32 scales, 1 = v2 fp16 scales
 %define CTX_SCALE_SHIFT     372         ; uint32: 3 = fp32 (K>>3), 4 = fp16 (K>>4)
-%define CTX_SIZE            384
+%define CTX_KV_BACKEND      376         ; pointer to KV backend ops table
+%define CTX_KV_USER         384         ; opaque backend owner/context
+%define CTX_KV_SLOT         392         ; request slot (NO_PARENT for contiguous)
+%define CTX_KV_VERSION      400         ; expected slot version
+%define CTX_SIZE            416
+
+
+; --- Transformer KV backend operations ---
+%define KV_OP_STORE_LAYER   0           ; status(ctx, user, layer, pos)
+%define KV_OP_ATTENTION     8           ; status(ctx, user, layer, pos, gqa, scale_bits)
+%define KV_OPS_SIZE         16
