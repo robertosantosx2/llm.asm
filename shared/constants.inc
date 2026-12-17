@@ -164,6 +164,6 @@
 
 
 ; --- Transformer KV backend operations ---
-%define KV_OP_STORE_LAYER   0           ; void(ctx, user, layer, pos)
-%define KV_OP_ATTENTION     8           ; void(ctx, user, layer, pos, gqa, scale_bits)
+%define KV_OP_STORE_LAYER   0           ; status(ctx, user, layer, pos)
+%define KV_OP_ATTENTION     8           ; status(ctx, user, layer, pos, gqa, scale_bits)
 %define KV_OPS_SIZE         16
