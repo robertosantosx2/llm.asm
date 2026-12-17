@@ -57,7 +57,13 @@ P1_SHARED_OBJS := \
 	$(BUILD)/matmul.o \
 	$(BUILD)/threads.o \
 	$(BUILD)/tokenizer.o \
-	$(BUILD)/transformer.o
+	$(BUILD)/transformer.o \
+	$(BUILD)/kv_layout.o \
+	$(BUILD)/kv_span.o \
+	$(BUILD)/kv_pool.o \
+	$(BUILD)/kv_slots.o \
+	$(BUILD)/kv_tx.o \
+	$(BUILD)/kv_paged_backend.o
 
 P1_OBJS := $(P1_SHARED_OBJS) $(BUILD)/main.o
 
