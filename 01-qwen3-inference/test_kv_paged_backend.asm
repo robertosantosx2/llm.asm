@@ -28,13 +28,15 @@ att_out: resd 32
 att_scores: resd 32
 
 section .data
-dummy_writable: dq 0
+out_char: db "0"
+failmsg: db "::error::paged KV backend test failed at stage "
+fail_stage: db "00",10
+fail_len equ $-failmsg
 
 section .text
 _start:
-    mov qword [rel dummy_writable],0
     mov ebp,1
-    ; One layer/head, head_dim=4 FP32, two physical pages, 32-token slot.
+    ; One layer/head, head_dim=32 FP32, two physical pages, 32-token slot.
     lea rdi,[rel layout]
     mov esi,1
     mov edx,1
@@ -128,6 +130,15 @@ _start:
 
     cmp r12d,16
     jne .commit
+    movss xmm0,[rel att_out]
+    cvttss2si eax,xmm0
+    add al,'0'
+    mov [rel out_char],al
+    mov eax,1
+    mov edi,1
+    lea rsi,[rel out_char]
+    mov edx,1
+    syscall
     movss xmm0,[rel att_out]
     subss xmm0,[rel expected8]
     andps xmm0,[rel abs_mask]
