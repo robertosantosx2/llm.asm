@@ -66,13 +66,7 @@ The former layer-major alternative is deferred. The decision and its rationale a
 
 ### 3. Introduce a request-aware transformer boundary
 
-The `transformer_forward(token_id, pos, compute_logits)` path now dispatches K/V store and attention through a backend ops table. The context carries:
-
-- scheduler arena/owner handle;
-- slot ID and expected slot version;
-- absolute position;
-- staging storage for the current token's per-layer K/V;
-- model/KV-layout identity.
+The `transformer_forward(token_id, pos, compute_logits)` path dispatches K/V store and attention through a backend ops table. The context carries the ops-table pointer, an opaque backend owner, slot ID and expected slot version. The absolute token position is passed to each backend callback; the model's current K/V vectors remain in the existing activation buffers and are staged directly into the slot's reserved page. The pool owns the checked KV layout metadata.
 
 The contiguous backend remains the default differential oracle. The paged backend validates the slot version and geometry before beginning work, fences reads/writes against the expected version, and exposes only bounded read-only spans for attention. It is selected only by `--paged-kv`.
 
@@ -85,9 +79,9 @@ For each token and transformer layer:
 3. Expose that staged position to this layer's attention together with prior committed positions through a bounded transaction span.
 4. Run attention over the request's paged history.
 5. Continue to the next layer.
-6. Only after the entire forward pass succeeds, commit the token ID and complete per-layer KV payload to the scheduler.
+6. Only after the entire forward pass succeeds, commit the structured KV token by advancing its visible length. Token-ID history remains in the current executor; this structured KV pool does not replace the legacy opaque work-record/token-history ABI.
 
-A failed forward must not publish a partially populated token record. If staging or completion fails, the request must remain at its prior committed length and be safely retryable or cancellable.
+A failed forward must not advance committed KV length or expose incomplete K/V. If staging or completion fails, the slot must remain at its prior committed length and be safely reset or retried.
 
 ### 5. Separate planning from model execution
 
@@ -119,7 +113,7 @@ For this geometry:
 
 Implemented NASM API families include checked layout/span resolution (`sb_kv_layout_init`, `sb_kv_layout_offset`, `sb_kv_span`), paired pool/slot ownership (`sb_kv_pool_create`, `sb_kv_pool_slots_init`, `sb_kv_slot_clone`, `sb_kv_slot_truncate`, `sb_kv_slot_release`), and all-layer transactions (`sb_kv_slot_begin`, `sb_kv_slot_stage_layer`, `sb_kv_slot_tx_span`, `sb_kv_slot_commit`, `sb_kv_slot_abort`). The transformer exposes these through `kv_backend_paged_ops` and selects them only when `--paged-kv` is requested.
 
-The current single-slot path calls the structured slot/transaction APIs directly; it does not yet convert scheduler `work` rows into model execution. The older proposed `sb_create_paged_kv` / `sb_complete_paged` work-row interface is not the active ABI: structured pool ownership and token transactions are separate APIs, while the legacy opaque-record ABI remains unchanged. Each layer writes its K/V vectors into the reserved page; the transaction exposes the current layer's staged token to attention and publishes the token only after all layers commit. Page COW copies both K and V planes as one atomic page ownership operation.
+The current single-slot path calls the structured slot/transaction APIs directly; it does not yet convert scheduler `work` rows into model execution. The older proposed `sb_create_paged_kv` / `sb_complete_paged` work-row interface is not the active ABI: structured pool ownership and KV transactions are separate APIs, while the legacy opaque-record/token-history ABI remains unchanged. Each layer writes its K/V vectors into the reserved page; the transaction exposes the current layer's staged KV to attention and publishes the new KV length only after all layers commit. Page COW copies both K and V planes as one atomic page ownership operation.
 
 Paged attention processes the logical sequence page by page. It writes scores using each page's K span, applies one softmax over the full valid logical range (not one softmax per page), then accumulates V spans using those global probabilities. A future optimized kernel may use online-softmax merging, but it must be differential-tested against the two-pass reference first. The production paged path never concatenates pages into a hidden contiguous shadow cache.
 
