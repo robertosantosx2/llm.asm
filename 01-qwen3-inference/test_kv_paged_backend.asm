@@ -97,7 +97,7 @@ _start:
     mov dword [rel v_vec+8],0
     mov dword [rel v_vec+12],0
 
-    mov rdi,rel ctx
+    lea rdi,[rel ctx]
     mov rsi,[rel pool]
     mov edx,r12d
     call [rel kv_backend_paged_ops+KV_OP_BEGIN]
@@ -105,7 +105,7 @@ _start:
     js .fail
     mov ebp,3
 
-    mov rdi,rel ctx
+    lea rdi,[rel ctx]
     mov rsi,[rel pool]
     xor edx,edx
     mov ecx,r12d
@@ -114,7 +114,7 @@ _start:
     js .fail
     mov ebp,4
 
-    mov rdi,rel ctx
+    lea rdi,[rel ctx]
     mov rsi,[rel pool]
     xor edx,edx
     mov ecx,r12d
@@ -135,7 +135,7 @@ _start:
     mov ebp,6
 
 .commit:
-    mov rdi,rel ctx
+    lea rdi,[rel ctx]
     mov rsi,[rel pool]
     mov edx,r12d
     call [rel kv_backend_paged_ops+KV_OP_COMMIT]
@@ -149,20 +149,20 @@ _start:
     mov eax,17
     cvtsi2ss xmm0,eax
     vmovss [rel v_vec],xmm0
-    mov rdi,rel ctx
+    lea rdi,[rel ctx]
     mov rsi,[rel pool]
     mov edx,17
     call [rel kv_backend_paged_ops+KV_OP_BEGIN]
     test rax,rax
     js .fail
-    mov rdi,rel ctx
+    lea rdi,[rel ctx]
     mov rsi,[rel pool]
     xor edx,edx
     mov ecx,17
     call [rel kv_backend_paged_ops+KV_OP_STORE_LAYER]
     test rax,rax
     js .fail
-    mov rdi,rel ctx
+    lea rdi,[rel ctx]
     mov rsi,[rel pool]
     mov edx,17
     call [rel kv_backend_paged_ops+KV_OP_ABORT]
