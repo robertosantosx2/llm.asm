@@ -591,6 +591,8 @@ run_tokens:
     cmp     rax, r12
     sete    dl                          ; compute_logits = (i == n_prompt - 1)
     call    transformer_forward
+    test    rax, rax
+    js      .forward_error
     inc     rbx
     inc     r13
     jmp     .prefill_lp
@@ -823,6 +825,12 @@ run_tokens:
     lea     rsi, [rel msg_close_nl]
     call    write_cstr
 
+.forward_error:
+    ; A failed backend transaction invalidates the current chat-cache position.
+    mov     qword [rel g_chat_pos], 0
+    mov     edi, 2
+    lea     rsi, [rel msg_kv_backend_error]
+    call    write_cstr
 .rt_done:
     add     rsp, 8
     pop     r15
@@ -985,6 +993,7 @@ msg_chat_help:  db "Interactive Multi-Turn Chat (/clear, /think, /nothink, /quit
 msg_chat_prompt: db 10, "asm-llm> ", 0
 msg_chat_cleared: db "[chat] history cleared (ctx=0/", 0
 msg_ctx_full:   db "[chat] context full, resetting KV-cache", 10, 0
+msg_kv_backend_error: db "[error] transformer KV backend transaction failed; resetting chat history", 10, 0
 msg_think_on:   db "[mode] think=1", 10, 0
 msg_think_off:  db "[mode] think=0", 10, 0
 msg_err_model:  db "error: failed to load .asmbin model", 10, 0
