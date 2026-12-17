@@ -304,9 +304,8 @@ sb_kv_slot_truncate:
     mov eax,r12d
     imul rax,[rbx+kv_pool.pitch]
     lea r15,[r15+rax*4]
-    mov ecx,[rbx+kv_pool.pitch]
 .loop:
-    cmp r14d,ecx
+    cmp r14d,[rbx+kv_pool.pitch]
     jae .publish
     mov eax,[r15+r14*4]
     cmp eax,NO_PARENT
