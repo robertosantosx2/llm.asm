@@ -659,6 +659,8 @@ run_tokens:
     mov     rsi, r13
     mov     edx, 1                      ; compute_logits = 1
     call    transformer_forward
+    test    rax, rax
+    js      .forward_error
     inc     r13
 
     call    pick_next_token
@@ -689,6 +691,8 @@ run_tokens:
     mov     rsi, r13
     xor     edx, edx
     call    transformer_forward
+    test    rax, rax
+    js      .forward_error
     inc     r13
 
 .close_eot:
@@ -701,11 +705,15 @@ run_tokens:
     mov     rsi, r13
     xor     edx, edx
     call    transformer_forward
+    test    rax, rax
+    js      .forward_error
     inc     r13
     mov     edi, TOK_NL
     mov     rsi, r13
     xor     edx, edx
     call    transformer_forward
+    test    rax, rax
+    js      .forward_error
     inc     r13
 .save_chat_pos:
     mov     [rel g_chat_pos], r13
