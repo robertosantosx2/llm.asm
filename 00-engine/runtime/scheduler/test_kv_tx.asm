@@ -96,8 +96,8 @@ _start:
     mov ebp,33
     mov rdi,[rel pool]
     xor esi,esi
-    mov edx,1
-    xor ecx,ecx
+    xor edx,edx
+    mov ecx,1
     mov r8d,PKV_K
     lea r9,[rel span]
     call sb_kv_slot_tx_span
