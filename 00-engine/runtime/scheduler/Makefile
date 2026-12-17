@@ -2,8 +2,8 @@ NASM ?= nasm
 LD ?= ld
 BUILD := build
 ASMFLAGS := -Werror -f elf64 -I./
-.PHONY: all test test-kv-layout test-kv-span test-kv-pool
-all: $(BUILD)/test-native $(BUILD)/test-kv-layout $(BUILD)/test-kv-span $(BUILD)/test-kv-pool $(BUILD)/libscheduler.so
+.PHONY: all test test-kv-layout test-kv-span test-kv-pool test-kv-slots
+all: $(BUILD)/test-native $(BUILD)/test-kv-layout $(BUILD)/test-kv-span $(BUILD)/test-kv-pool $(BUILD)/test-kv-slots $(BUILD)/libscheduler.so
 
 $(BUILD):
 	mkdir -p $@
@@ -44,6 +44,17 @@ $(BUILD)/test-kv-pool: $(BUILD)/kv_layout.o $(BUILD)/kv_pool.o $(BUILD)/test_kv_
 
 test-kv-pool: $(BUILD)/test-kv-pool
 	$(BUILD)/test-kv-pool
+$(BUILD)/kv_slots.o: kv_slots.asm kv_slots_abi.inc kv_pool_abi.inc scheduler_abi.inc | $(BUILD)
+	$(NASM) $(ASMFLAGS) -o $@ $<
+
+$(BUILD)/test_kv_slots.o: test_kv_slots.asm kv_slots_abi.inc kv_pool_abi.inc scheduler_abi.inc | $(BUILD)
+	$(NASM) $(ASMFLAGS) -o $@ $<
+
+$(BUILD)/test-kv-slots: $(BUILD)/kv_layout.o $(BUILD)/kv_pool.o $(BUILD)/kv_slots.o $(BUILD)/test_kv_slots.o
+	$(LD) -static -nostdlib -z noexecstack -o $@ $^
+
+test-kv-slots: $(BUILD)/test-kv-slots
+	$(BUILD)/test-kv-slots
 
 $(BUILD)/native.o: test_native.asm scheduler_abi.inc | $(BUILD)
 	$(NASM) $(ASMFLAGS) -o $@ $<
@@ -59,5 +70,6 @@ test: all
 	$(BUILD)/test-kv-layout
 	$(BUILD)/test-kv-span
 	$(BUILD)/test-kv-pool
+	$(BUILD)/test-kv-slots
 	python3 test_reference.py $(BUILD)/libscheduler.so
-	python3 -c "import subprocess; files=['$(BUILD)/test-native','$(BUILD)/test-kv-pool','$(BUILD)/libscheduler.so']; assert all(any('GNU_STACK' in line and ' RW ' in line for line in subprocess.check_output(['readelf','-lW', f],text=True).splitlines()) for f in files)"
+	python3 -c "import subprocess; files=['$(BUILD)/test-native','$(BUILD)/test-kv-pool','$(BUILD)/test-kv-slots','$(BUILD)/libscheduler.so']; assert all(any('GNU_STACK' in line and ' RW ' in line for line in subprocess.check_output(['readelf','-lW', f],text=True).splitlines()) for f in files)"
