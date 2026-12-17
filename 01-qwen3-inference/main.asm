@@ -824,6 +824,7 @@ run_tokens:
     mov     edi, 2
     lea     rsi, [rel msg_close_nl]
     call    write_cstr
+    jmp     .rt_done
 
 .forward_error:
     ; A failed backend transaction invalidates the current chat-cache position.
