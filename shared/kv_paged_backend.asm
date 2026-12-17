@@ -182,6 +182,9 @@ kv_paged_attention:
     mov [rsp+16],r14d
     mov [rsp+20],r13d
     mov [rsp+24],r15d
+    mov eax,[rbx+CTX_HEAD_DIM]
+    test eax,31                    ; AVX2 dot/SAXPY kernels require 32-float vectors
+    jnz .invalid_saved
 
     ; Fence every read against the version captured by the transformer context.
     mov rdi,r12
