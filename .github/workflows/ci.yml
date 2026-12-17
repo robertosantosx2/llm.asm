@@ -139,6 +139,37 @@ jobs:
             --expect-text assist --max-tokens 8 --min-decode-toks 1.0 \
             --log "build/ci-logs/gen-$SIZE.log"
 
+      - name: Paged Linux inference and contiguous-logit parity
+        if: matrix.size == '0.6b'
+        run: |
+          make inference
+          mkdir -p build/ci-logs
+          timeout 300 build/asm-llm -m "$MODEL" --raw -p "Hello" -n 1 \
+            --dump-logits build/ci-logs/contiguous.logits \
+            > build/ci-logs/contiguous.stdout 2> build/ci-logs/contiguous.stderr
+          timeout 300 build/asm-llm -m "$MODEL" --paged-kv --raw -p "Hello" -n 1 \
+            --dump-logits build/ci-logs/paged.logits \
+            > build/ci-logs/paged.stdout 2> build/ci-logs/paged.stderr
+          python3 - <<'PY'
+          import numpy as np
+          a = np.fromfile("build/ci-logs/contiguous.logits", dtype=np.float32)
+          b = np.fromfile("build/ci-logs/paged.logits", dtype=np.float32)
+          if a.shape != b.shape or not a.size:
+              raise SystemExit(f"logit shape mismatch: contiguous={a.shape}, paged={b.shape}")
+          delta = np.abs(a - b)
+          max_abs = float(delta.max())
+          max_rel = float((delta / np.maximum(np.abs(a), 1e-5)).max())
+          if not np.allclose(a, b, rtol=2e-3, atol=2e-4):
+              raise SystemExit(f"paged/contiguous logits diverged: max_abs={max_abs:.6g}, max_rel={max_rel:.6g}")
+          if int(a.argmax()) != int(b.argmax()):
+              raise SystemExit(f"next-token mismatch: contiguous={a.argmax()}, paged={b.argmax()}")
+          print(f"PASS Qwen3-0.6B paged prefill parity: vocab={a.size}, max_abs={max_abs:.6g}, max_rel={max_rel:.6g}")
+          PY
+          timeout 300 build/asm-llm -m "$MODEL" --paged-kv --raw -p "Hello" -n 8 \
+            > build/ci-logs/paged-decode.stdout 2> build/ci-logs/paged-decode.stderr
+          test -s build/ci-logs/paged-decode.stdout
+          grep -q "\[asm-llm\] decode" build/ci-logs/paged-decode.stderr
+
       - name: Build the GRUB ISO and boot it
         if: matrix.size == '0.6b'
         run: |
