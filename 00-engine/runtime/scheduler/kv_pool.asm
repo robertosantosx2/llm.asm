@@ -184,6 +184,13 @@ sb_kv_pool_destroy:
     jz .bad
     push rbx
     mov rbx,rdi
+    mov rdi,[rbx+kv_pool.slot_mapping]
+    test rdi,rdi
+    jz .no_slots
+    mov rsi,[rbx+kv_pool.slot_mapping_bytes]
+    mov eax,11
+    syscall
+.no_slots:
     mov rdi,[rbx+kv_pool.k_pool]
     mov rsi,[rbx+kv_pool.data_bytes]
     mov eax,11
