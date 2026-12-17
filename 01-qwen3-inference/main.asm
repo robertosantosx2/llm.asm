@@ -33,6 +33,9 @@ extern tok_write_stdout
 extern model_init
 extern model_free
 extern transformer_forward
+extern transformer_request_paged_kv
+extern transformer_paged_init
+extern transformer_paged_reset
 
 section .text
 
@@ -51,6 +54,7 @@ _start:
     mov     qword [rel opt_max_tok], 128
     mov     qword [rel opt_threads], 0  ; 0 = auto-detect available CPUs
     mov     qword [rel opt_ctx_len], 2048
+    mov     dword [rel opt_paged_kv], 0
     mov     dword [rel opt_think], 0
     mov     dword [rel opt_raw], 0
     mov     dword [rel opt_chat], 0
@@ -248,8 +252,17 @@ _start:
     lea     rsi, [rel flg_chat]
     call    str_eq
     test    eax, eax
-    jz      .chk_help
+    jz      .chk_paged_kv
     mov     dword [rel opt_chat], 1
+    jmp     .arg_next
+
+.chk_paged_kv:
+    mov     rdi, r14
+    lea     rsi, [rel flg_paged_kv]
+    call    str_eq
+    test    eax, eax
+    jz      .chk_help
+    mov     dword [rel opt_paged_kv], 1
     jmp     .arg_next
 
 .chk_help:
@@ -273,12 +286,26 @@ _start:
     test    rdi, rdi
     jz      .usage
 
+    ; Request paged allocation before model_init so the arena does not
+    ; also reserve the legacy contiguous K/V cache.
+    cmp     dword [rel opt_paged_kv], 0
+    je      .model_init_call
+    call    transformer_request_paged_kv
+.model_init_call:
     ; Load & mmap model
     mov     rsi, [rel opt_ctx_len]
     call    model_init
     test    rax, rax
     js      .err_model
 
+    ; Initialize one scheduler-owned request slot only when explicitly asked.
+    cmp     dword [rel opt_paged_kv], 0
+    je      .model_ready
+    mov     rdi, [rel g_ctx + CTX_MAX_SEQ]
+    call    transformer_paged_init
+    test    rax, rax
+    js      .err_paged
+.model_ready:
     ; Start thread pool
     mov     rdi, [rel opt_threads]
     call    tp_init
@@ -474,6 +501,7 @@ _start:
 
 .do_clear:
     mov     qword [rel g_chat_pos], 0
+    call    transformer_paged_reset
     mov     edi, 2
     lea     rsi, [rel msg_chat_cleared]
     call    write_cstr
@@ -518,6 +546,14 @@ _start:
     mov     edi, 2
     call    sys_exit_group
 
+.err_paged:
+    call    model_free
+    mov     edi, 2
+    lea     rsi, [rel msg_err_paged]
+    call    write_cstr
+    mov     edi, 4
+    call    sys_exit_group
+
 .err_prompt:
     mov     edi, 2
     lea     rsi, [rel msg_err_prompt]
@@ -551,6 +587,7 @@ run_tokens:
     cmp     rcx, [rbp + CTX_MAX_SEQ]
     jb      .ctx_room_ok
     mov     qword [rel g_chat_pos], 0
+    call    transformer_paged_reset
     mov     edi, 2
     lea     rsi, [rel msg_ctx_full]
     call    write_cstr
@@ -837,6 +874,7 @@ run_tokens:
 .forward_error:
     ; A failed backend transaction invalidates the current chat-cache position.
     mov     qword [rel g_chat_pos], 0
+    call    transformer_paged_reset
     mov     edi, 2
     lea     rsi, [rel msg_kv_backend_error]
     call    write_cstr
@@ -972,6 +1010,7 @@ flg_seed:       db "--seed", 0
 flg_dump:       db "--dump-logits", 0
 flg_ptoks:      db "--print-tokens", 0
 flg_chat:       db "--chat", 0
+flg_paged_kv:   db "--paged-kv", 0
 flg_h:          db "-h", 0
 flg_help:       db "--help", 0
 
@@ -1006,6 +1045,7 @@ msg_kv_backend_error: db "[error] transformer KV backend transaction failed; res
 msg_think_on:   db "[mode] think=1", 10, 0
 msg_think_off:  db "[mode] think=0", 10, 0
 msg_err_model:  db "error: failed to load .asmbin model", 10, 0
+msg_err_paged:  db "error: failed to initialize paged KV backend", 10, 0
 msg_err_prompt: db "error: empty prompt", 10, 0
 msg_usage:
     db "asm-llm (pure x86-64 AVX2/FMA Qwen3-0.6B Q8_0, zero libc)", 10
@@ -1016,6 +1056,7 @@ msg_usage:
     db "  -t <threads>         Thread count (default: auto)", 10
     db "  -c <ctx_len>         Max context / KV cache length (default: 2048)", 10
     db "  --chat               Interactive multi-turn chat (preserves KV-cache)", 10
+    db "  --paged-kv           Experimental single-slot scheduler-backed paged KV", 10
     db "  --think              Enable Qwen3 <think> reasoning mode", 10
     db "  --raw                Do not wrap prompt in Qwen3 chat template", 10
     db "  --tokens <csv>       Pass exact comma-separated token IDs", 10
@@ -1032,6 +1073,7 @@ opt_prompt:       resq 1
 opt_max_tok:      resq 1
 opt_threads:      resq 1
 opt_ctx_len:      resq 1
+opt_paged_kv:     resd 1
 opt_tokens_csv:   resq 1
 opt_dump_logits:  resq 1
 opt_rng:          resq 1
