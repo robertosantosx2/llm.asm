@@ -859,6 +859,7 @@ kv_contiguous_attention:
     mov     rsi, [rsp + 8]
     inc     rsi
     call    softmax_avx2
+    mov     r11, [rbx + CTX_BUF_ATT_SCR]
 
     mov     rax, r12
     imul    rax, rbp
@@ -1050,6 +1051,11 @@ gqa_attn_range:
 %endif
 
 section .rodata
+align 8
+kv_backend_contiguous_ops:
+    dq kv_contiguous_store_layer
+    dq kv_contiguous_attention
+
 align 4
 t_one: dd 1.0
 
