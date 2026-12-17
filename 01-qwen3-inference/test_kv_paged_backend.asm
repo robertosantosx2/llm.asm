@@ -119,7 +119,7 @@ _start:
     test rax,rax
     js .fail
     mov ebp,3
-    TRACE tr_store
+    TRACE tr_begin
 
     lea rdi,[rel ctx]
     mov rsi,[rel pool]
@@ -129,7 +129,7 @@ _start:
     test rax,rax
     js .fail
     mov ebp,4
-    TRACE tr_attn
+    TRACE tr_store
 
     lea rdi,[rel ctx]
     mov rsi,[rel pool]
@@ -141,7 +141,7 @@ _start:
     test rax,rax
     js .fail
     mov ebp,5
-    TRACE tr_commit
+    TRACE tr_attn
 
     cmp r12d,16
     jne .commit
@@ -159,6 +159,7 @@ _start:
     call [rel kv_backend_paged_ops+KV_OP_COMMIT]
     test rax,rax
     js .fail
+    TRACE tr_commit
     inc r12d
     cmp r12d,17
     jb .token_loop
