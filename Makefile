@@ -153,7 +153,7 @@ $(BUILD)/kv_paged_backend.o: $(SHARED_DIR)/kv_paged_backend.asm $(SHARED_DIR)/co
 $(BUILD)/test_kv_paged_backend.o: $(P1_DIR)/test_kv_paged_backend.asm $(SHARED_DIR)/constants.inc $(SCHED_DIR)/kv_tx_abi.inc | $(BUILD)
 	$(NASM) $(SCHED_AFLAGS) $< -o $@
 
-$(TEST_KV_PAGED): $(BUILD)/math.o $(BUILD)/kv_layout.o $(BUILD)/kv_span.o $(BUILD)/kv_pool.o $(BUILD)/kv_slots.o $(BUILD)/kv_tx.o $(BUILD)/kv_paged_backend.o $(BUILD)/test_kv_paged_backend.o
+$(TEST_KV_PAGED): $(BUILD)/math.o $(BUILD)/matmul.o $(BUILD)/kv_layout.o $(BUILD)/kv_span.o $(BUILD)/kv_pool.o $(BUILD)/kv_slots.o $(BUILD)/kv_tx.o $(BUILD)/kv_paged_backend.o $(BUILD)/test_kv_paged_backend.o
 	$(LD) $(LDFLAGS) $^ -o $@
 
 test-kv-paged: $(TEST_KV_PAGED)
