@@ -1,0 +1,238 @@
+# Strata scheduler ↔ paged-KV executor integration RFC
+
+**Status:** design proposal; no executor/work-row integration is implemented by this document.  
+**Date:** 2026-12-17  
+**Depends on:** merged scheduler storage/transaction work (#18–#28), the single-slot `--paged-kv` path, and the pointer-free SGF-RS `SchedulerWork` mirror.  
+**Validation boundary:** GitHub source/design review only. MSI validation of the existing single-slot path is still pending. No multi-slot correctness, throughput, or hardware-readiness claim is made.
+
+## 1. Purpose
+
+Define the next safe integration step: make scheduler work rows the authority for request admission and execution while retaining the structured paged-KV pool as the authority for K/V storage.
+
+The current `run_tokens` path still owns one active token history and calls the structured KV slot/transaction APIs directly. It does not consume `sb_plan` rows or complete them through `sb_complete`. The legacy opaque per-token KV-record ABI and the structured page-pool/slot transaction APIs are distinct contracts. This RFC does not silently reinterpret one as the other.
+
+The intended end state is:
+
+1. scheduler admission and planning identify the request, slot, phase, position, token count, and version;
+2. the executor validates and executes that reservation in causal order;
+3. token history and structured KV visibility advance at one well-defined commit point;
+4. SGF receives pointer-free lifecycle events only after successful scheduler transitions.
+
+The first implementation should remain serial. Parallel workers and continuous batching are explicitly later work.
+
+## 2. Current ownership boundaries
+
+| Concern | Current / intended owner |
+|---|---|
+| Request admission, token history, work rows, slot generations/versions | scheduler |
+| Physical K/V pages, logical page maps, refcounts, COW, committed KV length | structured KV pool and slot |
+| Model activations, logits, sampling, token execution | Qwen3 executor |
+| Cross-subsystem commit coordination | new executor transaction coordinator |
+| Lifecycle observation | SGF adapter/producer; observer must not own runtime state |
+
+The SGF Rust adapter remains a pointer-free metadata mirror. It must not receive K/V addresses, pool internals, allocator handles, or mutable scheduler pointers.
+
+## 3. Non-negotiable invariants
+
+### 3.1 Work-row validity
+
+- Copy the planned row into executor-owned storage before any scheduler mutation that could invalidate or overwrite the returned row.
+- Validate the row's slot, phase, absolute position, token count, and slot version immediately before execution.
+- A row is a reservation, not proof that its work completed.
+- Reject stale versions, reused slots, out-of-order positions, malformed counts, and duplicate completion.
+- Never infer a slot's identity from a reusable numeric slot alone; the generation/version fence is part of identity.
+
+### 3.2 Causal execution
+
+- Execute tokens in a row in increasing absolute-position order.
+- A prefill chunk is not a set of independent tokens. Each token's attention sees the prior committed prefix plus the preceding tokens in the same causal execution.
+- The existing KV transaction is per token and commits after all model layers succeed. Do not claim row-level atomicity for multi-token chunks until a row transaction or a tested rollback/savepoint contract exists.
+- Initial vertical slice: require `token_count == 1`. Add multi-token prefill rows only in a later change with explicit row rollback/commit semantics.
+
+### 3.3 KV visibility
+
+- Only a fully successful all-layer forward may publish the token's KV length.
+- Staged K/V for an incomplete token is never visible to another request or a later token.
+- Slot version and committed position must match the work row.
+- Slot reset, release, clone, truncate, and reuse must preserve generation/version fencing.
+- The contiguous backend remains the differential oracle and default mode until the integrated path is independently validated.
+
+### 3.4 Token-history / KV atomicity
+
+A scheduler completion and a structured KV commit must not be treated as two unrelated successful calls. A failure between them can leave token history and KV length disagreeing.
+
+Before implementation, add a coordinator-level protocol with these properties:
+
+1. **Prepare:** validate the copied work row and reserve every resource needed for completion; stage token-history changes privately; complete all fallible checks and allocations.
+2. **KV stage:** run the token through the existing all-layer KV transaction without publishing a committed length prematurely.
+3. **Publish:** under the scheduler's serialization/ownership boundary, perform a no-fail publication of both token-history progress and KV visibility as one logical transition. The implementation must identify the exact linearization point and the memory-ordering/locking rule that makes it indivisible to readers.
+4. **Abort:** on any failure before publication, discard staged token history and abort the KV transaction; leave both committed positions unchanged.
+5. **Recovery invariant:** if the implementation cannot guarantee a no-fail joint publish, it must provide a tested rollback protocol for either side. “Call `sb_complete`, then hope KV commit succeeds” is not acceptable.
+
+Do not implement this by copying the full K/V cache into the legacy opaque per-token record. That would duplicate storage, make the structured pool cease to be the source of truth, and create a token-major layout poorly matched to layer/head attention traversal.
+
+The current public APIs may not expose enough prepare/publish control. If so, add a narrowly scoped scheduler transaction API rather than bypassing scheduler validation or changing the meaning of the legacy record stride. Keep ABI changes additive and versioned.
+
+## 4. Proposed execution state machine
+
+```text
+IDLE
+  -> ROW_COPIED
+  -> ROW_VALIDATED
+  -> COMPLETION_PREPARED
+  -> TOKEN_KV_STAGED
+  -> JOINT_PUBLISH
+  -> COMPLETED
+```
+
+Any error before `JOINT_PUBLISH` transitions to `ABORTED`, with token history and committed KV position unchanged. A stale row is rejected before model execution. An error after the linearization point is reported as a completed transition plus a separate observer/diagnostic error; it must not be misreported as an uncommitted token.
+
+### Single-token vertical slice
+
+For the first implementation, each planned row contains exactly one token:
+
+1. call scheduler planning and copy the returned row;
+2. validate row version/position against the selected structured KV slot;
+3. prepare scheduler completion without publishing token history;
+4. begin the existing per-token KV transaction;
+5. run one `transformer_forward` in causal order;
+6. stage all model layers and validate the transaction;
+7. publish token history and KV committed length through the coordinator's joint commit point;
+8. emit `WorkCompleted` after the scheduler transition has succeeded.
+
+The exact API names in this sequence are conceptual until source-level ABI review confirms the available scheduler entry points. Do not invent a successful prepare operation by wrapping the existing mutating `sb_complete`.
+
+## 5. Error handling and lifecycle
+
+| Condition | Required behavior |
+|---|---|
+| Stale slot version / reused slot | Reject before model execution; no state mutation |
+| Position mismatch | Reject row; preserve both committed histories |
+| KV allocation or begin failure | Abort prepared scheduler completion; no token published |
+| Layer/store/attention failure | Abort KV transaction and scheduler preparation |
+| Scheduler prepare failure | Do not start transformer execution |
+| Joint publish failure | Must be impossible after successful prepare, or have a tested rollback path |
+| Cancellation before publish | Abort both staged sides |
+| Cancellation after publish | Treat token as committed; cancellation applies to subsequent work |
+| Observer queue full / SGF encode failure | Preserve runtime commit; increment/report observer-drop diagnostics |
+| Slot release/reuse | Invalidate outstanding rows through version/generation checks |
+
+Cleanup errors must not erase the only owner of a still-live pool, slot, mapping, or reservation. A failed cleanup remains visible and retryable.
+
+## 6. Multi-slot correctness before parallelism
+
+After the serial single-token path is integrated, add multi-slot interleaving without parallel execution first. This isolates ownership and scheduling correctness from data races.
+
+Required cases:
+
+- two or more slots alternate prefill and decode work;
+- one slot's page table, token history, committed length, and version never affect another;
+- stale work is rejected after slot release/reuse;
+- clone and COW preserve prefix isolation;
+- truncate/release reclaim pages only when references permit;
+- cancellation and allocation failure leave no partial token publication;
+- deterministic fairness policy is specified and tested (including tie-breaking);
+- a slot cannot be planned concurrently by two owners unless the scheduler contract explicitly supports it;
+- model context/backend owner/slot/version are selected from the copied row, not mutable global chat state.
+
+Only after these tests pass should worker parallelism be considered. Parallel execution additionally requires explicit per-slot ownership, synchronization for shared pool metadata, cancellation races, and a documented lock order.
+
+## 7. SGF observer contract
+
+SGF observation is downstream of committed runtime transitions.
+
+- Emit `WorkPlanned` only after a scheduler planning transition has succeeded and the row has been copied into stable metadata.
+- Emit `WorkCompleted` only after the joint completion/KV publication succeeds.
+- Include only the stable pointer-free fields defined by the SGF adapter contract (slot, kind/phase, position, token count, slot version, and any explicitly versioned status metadata).
+- Never include raw pointers, physical page IDs, allocator addresses, model activation addresses, or borrowed spans.
+- Observer delivery must be bounded and non-blocking on the inference path. If events can be dropped, expose a monotonic dropped-event counter and document whether ordering is guaranteed.
+- Observer failure must not roll back an already committed token or turn a successful inference transition into a false scheduler failure.
+- Keep the NASM producer and Rust decoder contract versioned and test golden byte layouts, invalid values, truncation, and event ordering.
+
+The producer is not considered integrated merely because the Rust mirror type exists.
+
+## 8. Implementation slices and PR boundaries
+
+### Slice A — scheduler transaction contract
+
+**Deliverable:** additive prepare/publish/abort API or an equivalent coordinator contract that proves joint token-history/KV publication.
+
+Acceptance:
+- no mutation on prepare failure;
+- stale/duplicate completion rejection;
+- no-fail linearization point or tested rollback;
+- explicit ownership and memory-ordering rules;
+- legacy opaque KV-record ABI remains unchanged;
+- native tests inject failure at every boundary.
+
+### Slice B — serial single-token executor adapter
+
+**Deliverable:** replace the single-slot direct token loop's scheduling authority with copied scheduler work rows, initially one token per row.
+
+Acceptance:
+- contiguous and paged backends both work through the same executor contract;
+- no sample or next-token dispatch after a failed row;
+- token history and KV committed position remain equal after success and failure;
+- deterministic greedy output/logit parity against the contiguous path;
+- existing chat reset and cleanup behavior remains intact.
+
+### Slice C — multi-slot serial interleaving
+
+**Deliverable:** execute multiple request slots serially, with independent model request contexts and no cross-slot contamination.
+
+Acceptance:
+- interleaving, stale version, slot reuse, COW, cancellation, failure rollback, fairness, and reclamation tests;
+- no parallel workers in this slice;
+- repeat differential tests for contiguous and paged backends.
+
+### Slice D — SGF event producer
+
+**Deliverable:** emit pointer-free planned/completed events from successful scheduler transitions.
+
+Acceptance:
+- golden ABI fixtures shared with SGF-RS;
+- events emitted only after the relevant transition;
+- event drops are bounded, observable, and do not affect inference correctness;
+- no FFI or pointer exposure is introduced by the observer path.
+
+### Slice E — optional parallel execution
+
+Not authorized by this RFC. Requires a separate design/review for worker ownership, synchronization, lock ordering, fairness under contention, cancellation races, and sanitizer/stress coverage.
+
+## 9. Validation matrix
+
+| Layer | Required evidence |
+|---|---|
+| Scheduler transaction | Native tests for prepare/publish/abort and fault injection |
+| KV transaction | Existing all-layer staging/commit/abort tests plus stale-version tests |
+| Executor | One-token row execution, error propagation, no sampling after failure |
+| Differential | Per-position logits and deterministic token parity vs contiguous backend |
+| Multi-slot | Interleaved requests, slot reuse, COW, cancellation, no cross-request contamination |
+| SGF | Golden pointer-free event encoding/decoding and ordering/drop tests |
+| Integration | CI build/test matrix, Qwen3 model smoke, chat reset, QEMU/GRUB where applicable |
+| Hardware | MSI single-slot differential first; only then multi-slot runtime validation |
+| Performance | Separate controlled comparison of TTFT, prefill/decode tok/s, memory and page/copy costs; no claims before measurement |
+
+The existing CI exact-parity result covers the tested Qwen3-0.6B 20-token prefill crossing a 16-token page boundary, plus the existing paged decode/chat-reset and QEMU smoke coverage. It does not validate this RFC's scheduler-row integration or multi-slot behavior.
+
+## 10. Explicit non-goals
+
+- No immediate code changes to `run_tokens`, scheduler ABI, KV pool, or SGF producer.
+- No change to the legacy opaque `sb_plan`/`sb_complete` record semantics without a separately reviewed ABI revision.
+- No multi-token row atomicity until row-level staging/rollback is designed and tested.
+- No parallel workers, continuous batching, GPU work, or throughput claim.
+- No FFI and no KV pointer exposure to SGF.
+- No removal of the contiguous backend or default-mode change.
+- No claim that the pending MSI validation has occurred.
+
+## 11. Decision requested in review
+
+Reviewers should resolve these questions before Slice A implementation:
+
+1. Which scheduler-owned object is the authoritative request/slot owner, and how is its lifetime tied to the structured KV slot generation?
+2. Can scheduler completion be split into prepare and infallible publish, or is a coordinator-owned joint commit primitive required?
+3. What is the single linearization point visible to token-history readers and KV attention readers?
+4. Is one-token-per-row an acceptable initial contract, with multi-token prefill deferred?
+5. What stable event fields and bounded-drop semantics should be frozen for the SGF producer?
+
+Until those questions are answered, implementation should not cross the existing direct single-slot path.
