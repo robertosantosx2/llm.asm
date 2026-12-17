@@ -95,3 +95,15 @@ The current native API is:
 Generation zero is invalid. A page whose generation counter would wrap is retired instead of reusing an old identity. The legacy opaque `sb_create` / `sb_kv` ABI is untouched.
 
 This is the physical-pool foundation, not yet the slot/page-map owner or a transactional token writer. Logical slot maps, clone/truncate integration, per-layer staging, commit/abort and transformer attention wiring remain subsequent work. Run `make test-kv-pool` or the complete `make test` suite for native regression coverage.
+
+
+## Logical slot ownership for structured KV
+
+The next additive layer, `kv_slots.asm`, binds logical token pages to the paired physical K/V pool:
+
+- `sb_kv_pool_slots_init(pool, slots, max_tokens)` creates bounded per-slot logical-page maps, committed lengths and mutation versions.
+- `sb_kv_slot_reserve_page(pool, slot, logical_page, generation_out)` returns an exclusive writable physical page. Missing pages are allocated; shared pages are copied in both K and V before the map is switched and the old reference released.
+- `sb_kv_slot_clone` retains a complete source prefix before replacing destination mappings; `sb_kv_slot_truncate` and `sb_kv_slot_release` drop no-longer-owned pages.
+- `sb_kv_slot_commit_length` is a visibility fence: the caller must have completed every K/V layer/head write before publishing the new length. It validates that all pages covering the new committed prefix exist, then advances the slot version.
+
+The slot map uses logical page order and does not assume physical adjacency. Page IDs remain allocator-local and must be paired with the current pool generation. This layer still does not implement per-layer staging/abort or an all-layer transaction; that is the next correctness gate before transformer integration. Run `make test-kv-slots` for the native slot/COW regression.
