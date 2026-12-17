@@ -41,12 +41,15 @@ FAST_Q8_STAMP := $(BUILD)/.fast_q8_$(FAST_Q8)
 
 # --- Shared x86-64 NASM modules ---
 SHARED_DIR := shared
+SCHED_DIR  := 00-engine/runtime/scheduler
 AFLAGS     := -f elf64 -DFAST_Q8=$(FAST_Q8) -I$(SHARED_DIR)/
+SCHED_AFLAGS := -f elf64 -I$(SHARED_DIR)/ -I$(SCHED_DIR)/
 
 # --- Phase 1: Qwen3-0.6B Linux Inference Engine (12 KB static ELF) ---
 P1_DIR  := 01-qwen3-inference
 TARGET  := $(BUILD)/asm-llm
 TEST    := $(BUILD)/test_math
+TEST_KV_PAGED := $(BUILD)/test_kv_paged_backend
 
 P1_SHARED_OBJS := \
 	$(BUILD)/syscalls.o \
@@ -54,7 +57,13 @@ P1_SHARED_OBJS := \
 	$(BUILD)/matmul.o \
 	$(BUILD)/threads.o \
 	$(BUILD)/tokenizer.o \
-	$(BUILD)/transformer.o
+	$(BUILD)/transformer.o \
+	$(BUILD)/kv_layout.o \
+	$(BUILD)/kv_span.o \
+	$(BUILD)/kv_pool.o \
+	$(BUILD)/kv_slots.o \
+	$(BUILD)/kv_tx.o \
+	$(BUILD)/kv_paged_backend.o
 
 P1_OBJS := $(P1_SHARED_OBJS) $(BUILD)/main.o
 
@@ -99,7 +108,7 @@ TRAIN_OBJS := \
 	$(TRAIN_BUILD)/tui.o \
 	$(TRAIN_BUILD)/main.o
 
-.PHONY: all inference test-math check os os-check os-iso os-run train train-check check-all clean
+.PHONY: all inference test-math test-kv-paged check os os-check os-iso os-run train train-check check-all clean
 
 all: inference $(TEST) os train
 
@@ -122,6 +131,36 @@ $(BUILD)/main.o: $(P1_DIR)/main.asm $(SHARED_DIR)/constants.inc | $(BUILD)
 
 $(BUILD)/test_math.o: $(P1_DIR)/test_math.asm $(SHARED_DIR)/constants.inc $(FAST_Q8_STAMP) | $(BUILD)
 	$(NASM) $(AFLAGS) $< -o $@
+
+$(BUILD)/kv_layout.o: $(SCHED_DIR)/kv_layout.asm $(SCHED_DIR)/scheduler_abi.inc | $(BUILD)
+	$(NASM) $(SCHED_AFLAGS) $< -o $@
+
+$(BUILD)/kv_span.o: $(SCHED_DIR)/kv_span.asm $(SCHED_DIR)/scheduler_abi.inc | $(BUILD)
+	$(NASM) $(SCHED_AFLAGS) $< -o $@
+
+$(BUILD)/kv_pool.o: $(SCHED_DIR)/kv_pool.asm $(SCHED_DIR)/kv_pool_abi.inc | $(BUILD)
+	$(NASM) $(SCHED_AFLAGS) $< -o $@
+
+$(BUILD)/kv_slots.o: $(SCHED_DIR)/kv_slots.asm $(SCHED_DIR)/kv_slots_abi.inc | $(BUILD)
+	$(NASM) $(SCHED_AFLAGS) $< -o $@
+
+$(BUILD)/kv_tx.o: $(SCHED_DIR)/kv_tx.asm $(SCHED_DIR)/kv_tx_abi.inc | $(BUILD)
+	$(NASM) $(SCHED_AFLAGS) $< -o $@
+
+$(BUILD)/kv_paged_backend.o: $(SHARED_DIR)/kv_paged_backend.asm $(SHARED_DIR)/constants.inc $(SCHED_DIR)/kv_tx_abi.inc | $(BUILD)
+	$(NASM) $(SCHED_AFLAGS) $< -o $@
+
+$(BUILD)/test_kv_paged_backend.o: $(P1_DIR)/test_kv_paged_backend.asm $(SHARED_DIR)/constants.inc $(SCHED_DIR)/kv_tx_abi.inc | $(BUILD)
+	$(NASM) $(SCHED_AFLAGS) $< -o $@
+
+$(BUILD)/matmul-test.o: $(SHARED_DIR)/matmul.asm $(SHARED_DIR)/constants.inc | $(BUILD)
+	$(NASM) -f elf64 -DFAST_Q8=0 -I$(SHARED_DIR)/ $< -o $@
+
+$(TEST_KV_PAGED): $(BUILD)/math.o $(BUILD)/matmul-test.o $(BUILD)/kv_layout.o $(BUILD)/kv_span.o $(BUILD)/kv_pool.o $(BUILD)/kv_slots.o $(BUILD)/kv_tx.o $(BUILD)/kv_paged_backend.o $(BUILD)/test_kv_paged_backend.o
+	$(LD) $(LDFLAGS) $^ -o $@
+
+test-kv-paged: $(TEST_KV_PAGED)
+	$(TEST_KV_PAGED)
 
 $(TARGET): $(P1_OBJS)
 	$(LD) $(LDFLAGS) $(P1_OBJS) -o $@
@@ -197,7 +236,7 @@ train-check: $(TRAIN_TARGET)
 	readelf -S $(TRAIN_TARGET)
 	wc -l $(P3_DIR)/*.asm $(P3_DIR)/*.inc
 
-check-all: check os-check train-check
+check-all: check os-check train-check test-kv-paged
 
 clean:
 	rm -rf $(BUILD)
