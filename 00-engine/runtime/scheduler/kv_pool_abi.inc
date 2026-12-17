@@ -30,6 +30,9 @@ struc kv_pool
  .slot_maps:     resq 1       ; u32[slot_count][pitch]
  .slot_lengths:  resq 1       ; u32[slot_count]
  .slot_versions: resq 1       ; u64[slot_count]
+ .slot_tx_active: resq 1    ; u32[slot_count]
+ .slot_tx_pos:    resq 1    ; u32[slot_count]
+ .slot_tx_layers: resq 1    ; u32[slot_count][layers]
  .layout:        resb kv_layout_size
 endstruc
 
