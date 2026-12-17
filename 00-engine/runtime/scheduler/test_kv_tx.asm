@@ -74,12 +74,14 @@ _start:
     call sb_kv_slot_begin
     cmp rax,SB_INVALID
     jne .fail
+    mov ebp,31
     mov rdi,[rel pool]
     xor esi,esi
     mov edx,1
     call sb_kv_slot_commit_length
     cmp rax,SB_INVALID
     jne .fail
+    mov ebp,32
 
     ; Layer 0 becomes readable only after both of its K and V head vectors land.
     mov rdi,[rel pool]
@@ -91,6 +93,7 @@ _start:
     call sb_kv_slot_stage_layer
     test rax,rax
     jnz .fail
+    mov ebp,33
     mov rdi,[rel pool]
     xor esi,esi
     mov edx,1
@@ -106,6 +109,7 @@ _start:
     jne .fail
     cmp qword [rel span+kv_span.byte_length],16
     jne .fail
+    mov ebp,34
     mov rdi,[rel pool]
     mov esi,1
     mov rdx,[rel gen]
@@ -115,6 +119,7 @@ _start:
     jz .fail
     cmp byte [rax+256],0xA2
     jne .fail
+    mov ebp,35
 
     ; A layer not yet staged is not addressable; duplicate stage is rejected.
     mov rdi,[rel pool]
