@@ -45,7 +45,7 @@ jobs:
       - name: Assemble legacy contiguous transformer backend
         run: |
           mkdir -p build/ci-legacy
-          nasm -Werror -f elf64 -DFAST_Q8=0 -Ishared/ -o build/ci-legacy/transformer.o shared/transformer.asm
+          nasm -Werror -f elf64 -DFAST_Q8=0 -Ishared/ -I00-engine/runtime/scheduler/ -o build/ci-legacy/transformer.o shared/transformer.asm
       - name: Upload scheduler native test log
         if: always()
         uses: actions/upload-artifact@v7
