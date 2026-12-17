@@ -1,9 +1,7 @@
 bits 64
 default rel
+%define KV_POOL_IMPLEMENTATION
 %include "kv_pool_abi.inc"
-
-global sb_kv_pool_create, sb_kv_pool_destroy, sb_kv_pool_alloc
-global sb_kv_pool_retain, sb_kv_pool_release, sb_kv_pool_cow, sb_kv_pool_page
 
 section .text
 
