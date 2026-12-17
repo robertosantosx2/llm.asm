@@ -29,6 +29,21 @@ kv_paged_begin:
     mov r14d,[rbx+CTX_KV_SLOT]
     cmp r14d,NO_PARENT
     je .invalid_saved
+    ; Refuse mismatched model/pool geometry before reserving any page.
+    mov eax,[r12+kv_pool.layout+kv_layout.layers]
+    cmp rax,[rbx+CTX_N_LAYERS]
+    jne .invalid_saved
+    mov eax,[r12+kv_pool.layout+kv_layout.heads]
+    cmp rax,[rbx+CTX_N_KV_HEADS]
+    jne .invalid_saved
+    mov eax,[r12+kv_pool.layout+kv_layout.head_dim]
+    cmp rax,[rbx+CTX_HEAD_DIM]
+    jne .invalid_saved
+    cmp dword [r12+kv_pool.layout+kv_layout.element_bytes],4
+    jne .invalid_saved
+    mov eax,[r12+kv_pool.max_tokens]
+    cmp rax,[rbx+CTX_MAX_SEQ]
+    jb .invalid_saved
     mov rdi,r12
     mov esi,r14d
     call sb_kv_slot_version
@@ -185,6 +200,13 @@ kv_paged_attention:
     mov eax,[rbx+CTX_HEAD_DIM]
     test eax,31                    ; AVX2 dot/SAXPY kernels require 32-float vectors
     jnz .invalid_saved
+    mov eax,[rbx+CTX_N_HEADS]
+    xor edx,edx
+    div dword [rsp]                ; query heads must divide evenly by GQA ratio
+    test edx,edx
+    jnz .invalid_saved
+    cmp rax,[rbx+CTX_N_KV_HEADS]
+    jne .invalid_saved
 
     ; Fence every read against the version captured by the transformer context.
     mov rdi,r12
@@ -193,6 +215,10 @@ kv_paged_attention:
     cmp rax,[rbx+CTX_KV_VERSION]
     jne .invalid_saved
     mov rax,[r12+kv_pool.layout+kv_layout.token_bytes]
+    mov ecx,[rbx+CTX_HEAD_DIM]
+    shl rcx,2
+    cmp rax,rcx
+    jne .invalid_saved
     mov [rsp+152],rax
     mov rax,[rbx+CTX_HEAD_DIM]
     shl rax,2
