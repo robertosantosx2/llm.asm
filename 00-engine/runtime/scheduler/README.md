@@ -78,3 +78,20 @@ make test-kv-span
 ```
 
 This helper resolves descriptors over an externally owned mapping; it is not yet a physical page allocator or a complete KV storage owner. Page allocation/reuse, generation advancement, transactional writes and COW remain separate work.
+
+
+## Paired structured-KV physical page pool
+
+The additive `kv_pool.asm` module introduces a standalone physical-page owner for the structured page-major format. It allocates separate K and V mappings with identical geometry and maintains one reference count and one 64-bit lifetime generation per physical page.
+
+The current native API is:
+
+- `sb_kv_pool_create(layout, physical_pages)` / `sb_kv_pool_destroy(pool)`;
+- `sb_kv_pool_alloc(pool, generation_out)`;
+- `sb_kv_pool_retain(pool, page, generation)` / `sb_kv_pool_release(pool, page, generation)`;
+- `sb_kv_pool_cow(pool, page, generation, new_generation_out)`, which copies the complete K and V page before returning a distinct page ID;
+- `sb_kv_pool_page(pool, page, generation, plane)`, a synchronous borrowed page base for internal native code. The borrow ends before any allocator mutation and must never be retained as a durable identity.
+
+Generation zero is invalid. A page whose generation counter would wrap is retired instead of reusing an old identity. The legacy opaque `sb_create` / `sb_kv` ABI is untouched.
+
+This is the physical-pool foundation, not yet the slot/page-map owner or a transactional token writer. Logical slot maps, clone/truncate integration, per-layer staging, commit/abort and transformer attention wiring remain subsequent work. Run `make test-kv-pool` or the complete `make test` suite for native regression coverage.

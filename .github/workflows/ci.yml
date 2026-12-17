@@ -35,7 +35,20 @@ jobs:
       - name: make check-all
         run: make check-all
       - name: Test isolated paged KV scheduler
-        run: make -C 00-engine/runtime/scheduler test
+        run: |
+          mkdir -p build/ci-logs
+          set +e
+          make -C 00-engine/runtime/scheduler test 2>&1 | tee build/ci-logs/scheduler-test.log
+          status=${PIPESTATUS[0]}
+          echo "scheduler test exit: ${status}"
+          exit "${status}"
+      - name: Upload scheduler native test log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: scheduler-native-test-log
+          path: build/ci-logs/scheduler-test.log
+          if-no-files-found: ignore
       - name: Kernel is a valid Multiboot 1 image
         run: |
           sudo apt-get install -y --no-install-recommends grub-common
