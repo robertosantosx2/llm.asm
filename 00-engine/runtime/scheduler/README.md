@@ -107,3 +107,18 @@ The next additive layer, `kv_slots.asm`, binds logical token pages to the paired
 - `sb_kv_slot_commit_length` is a visibility fence: the caller must have completed every K/V layer/head write before publishing the new length. It validates that all pages covering the new committed prefix exist, then advances the slot version.
 
 The slot map uses logical page order and does not assume physical adjacency. Page IDs remain allocator-local and must be paired with the current pool generation. This layer still does not implement per-layer staging/abort or an all-layer transaction; that is the next correctness gate before transformer integration. Run `make test-kv-slots` for the native slot/COW regression.
+
+
+## All-layer token transactions
+
+The `kv_tx.asm` layer adds a per-slot token transaction on top of logical slot ownership:
+
+1. `sb_kv_slot_begin(pool, slot, position)` requires the exact committed tail, reserves an exclusive page (including paired K/V COW), clears the per-layer staging bitmap and opens the transaction.
+2. `sb_kv_slot_stage_layer(pool, slot, position, layer, k_heads, v_heads)` copies every KV-head vector for that layer into the page-major K and V planes. A layer can be staged only once.
+3. `sb_kv_slot_tx_span(pool, slot, layer, head, plane, out)` resolves the current token only for a layer whose K and V writes have completed. The descriptor remains pointer-free and bounded to the current token.
+4. `sb_kv_slot_commit(pool, slot, position)` publishes `position + 1` only after every model layer has staged both planes.
+5. `sb_kv_slot_abort(pool, slot, position)` closes the transaction without changing committed length. Bytes written beyond the committed tail remain invisible; the reserved page remains owned for retry/reuse.
+
+Begin, commit and abort advance the slot version. Ordinary clone, truncate, direct length publication and page reservation are rejected while a transaction is active. The legacy `sb_kv_slot_commit_length` remains a low-level visibility fence for pre-staged callers; inference should use the all-layer transaction API.
+
+This is still a storage-owner API, not an inference integration. The transformer does not yet call these functions, and no scheduler work row is wired to token execution. Run `make test-kv-tx` for the native transaction regression.
