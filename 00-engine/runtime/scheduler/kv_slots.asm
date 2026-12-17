@@ -169,6 +169,9 @@ sb_kv_slot_reserve_page:
     jae .invalid
     cmp edx,[rdi+kv_pool.pitch]
     jae .invalid
+    mov r10,[rdi+kv_pool.slot_tx_active]
+    cmp dword [r10+rsi*4],0
+    jne .invalid
     push rbx
     push rbp
     push r12
@@ -268,6 +271,9 @@ sb_kv_slot_commit_length:
     mov rbx,rdi
     mov r12d,esi
     mov r13d,edx
+    mov r10,[rbx+kv_pool.slot_tx_active]
+    cmp dword [r10+r12*4],0
+    jne .invalid_saved
     mov r10,[rbx+kv_pool.slot_lengths]
     mov eax,[r10+r12*4]
     cmp r13d,eax
@@ -338,6 +344,9 @@ sb_kv_slot_truncate:
     mov rbx,rdi
     mov r12d,esi
     mov r13d,edx
+    mov r10,[rbx+kv_pool.slot_tx_active]
+    cmp dword [r10+r12*4],0
+    jne .invalid_saved
     mov qword [rsp],0
     mov r10,[rbx+kv_pool.slot_lengths]
     mov ebp,[r10+r12*4]
@@ -433,6 +442,11 @@ sb_kv_slot_clone:
     mov ebp,esi                   ; destination
     mov r12d,edx                  ; source
     mov r13d,ecx                  ; prefix length
+    mov r10,[rbx+kv_pool.slot_tx_active]
+    cmp dword [r10+rbp*4],0
+    jne .invalid_saved
+    cmp dword [r10+r12*4],0
+    jne .invalid_saved
     mov r10,[rbx+kv_pool.slot_lengths]
     cmp r13d,[r10+r12*4]
     ja .invalid_saved
