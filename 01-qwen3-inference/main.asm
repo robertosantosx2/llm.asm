@@ -591,6 +591,8 @@ run_tokens:
     cmp     rax, r12
     sete    dl                          ; compute_logits = (i == n_prompt - 1)
     call    transformer_forward
+    test    rax, rax
+    js      .forward_error
     inc     rbx
     inc     r13
     jmp     .prefill_lp
@@ -657,6 +659,8 @@ run_tokens:
     mov     rsi, r13
     mov     edx, 1                      ; compute_logits = 1
     call    transformer_forward
+    test    rax, rax
+    js      .forward_error
     inc     r13
 
     call    pick_next_token
@@ -687,6 +691,8 @@ run_tokens:
     mov     rsi, r13
     xor     edx, edx
     call    transformer_forward
+    test    rax, rax
+    js      .forward_error
     inc     r13
 
 .close_eot:
@@ -699,11 +705,15 @@ run_tokens:
     mov     rsi, r13
     xor     edx, edx
     call    transformer_forward
+    test    rax, rax
+    js      .forward_error
     inc     r13
     mov     edi, TOK_NL
     mov     rsi, r13
     xor     edx, edx
     call    transformer_forward
+    test    rax, rax
+    js      .forward_error
     inc     r13
 .save_chat_pos:
     mov     [rel g_chat_pos], r13
@@ -822,7 +832,14 @@ run_tokens:
     mov     edi, 2
     lea     rsi, [rel msg_close_nl]
     call    write_cstr
+    jmp     .rt_done
 
+.forward_error:
+    ; A failed backend transaction invalidates the current chat-cache position.
+    mov     qword [rel g_chat_pos], 0
+    mov     edi, 2
+    lea     rsi, [rel msg_kv_backend_error]
+    call    write_cstr
 .rt_done:
     add     rsp, 8
     pop     r15
@@ -985,6 +1002,7 @@ msg_chat_help:  db "Interactive Multi-Turn Chat (/clear, /think, /nothink, /quit
 msg_chat_prompt: db 10, "asm-llm> ", 0
 msg_chat_cleared: db "[chat] history cleared (ctx=0/", 0
 msg_ctx_full:   db "[chat] context full, resetting KV-cache", 10, 0
+msg_kv_backend_error: db "[error] transformer KV backend transaction failed; resetting chat history", 10, 0
 msg_think_on:   db "[mode] think=1", 10, 0
 msg_think_off:  db "[mode] think=0", 10, 0
 msg_err_model:  db "error: failed to load .asmbin model", 10, 0

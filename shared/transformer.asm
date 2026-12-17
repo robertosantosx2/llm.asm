@@ -442,6 +442,15 @@ transformer_forward:
     mov     r8,  [rsp + 0]              ; pos
     call    compute_rope_cs
 
+    ; Begin one token transaction before the first layer can write K/V.
+    mov     rax, [rbx + CTX_KV_BACKEND]
+    mov     rdi, rbx
+    mov     rsi, [rbx + CTX_KV_USER]
+    mov     rdx, [rsp + 0]              ; position
+    call    [rax + KV_OP_BEGIN]
+    test    rax, rax
+    js      .kv_backend_begin_error
+
     ; 3. Transformer Layer Loop (l = 0 .. n_layers - 1)
     mov     qword [rsp + 16], 0
 
@@ -653,6 +662,15 @@ transformer_forward:
     jmp     .layer_lp
 
 .layers_done:
+    ; Publish the token only after every model layer has completed.
+    mov     rax, [rbx + CTX_KV_BACKEND]
+    mov     rdi, rbx
+    mov     rsi, [rbx + CTX_KV_USER]
+    mov     rdx, [rsp + 0]              ; position
+    call    [rax + KV_OP_COMMIT]
+    test    rax, rax
+    js      .kv_backend_error
+
     cmp     qword [rsp + 8], 0
     je      .done
 
@@ -683,6 +701,19 @@ transformer_forward:
     ret
 
 .kv_backend_error:
+    ; Preserve the original failure while aborting the in-flight token.
+    mov     r15, rax
+    mov     rax, [rbx + CTX_KV_BACKEND]
+    mov     rdi, rbx
+    mov     rsi, [rbx + CTX_KV_USER]
+    mov     rdx, [rsp + 0]              ; position
+    call    [rax + KV_OP_ABORT]
+    mov     rax, r15
+    jmp     .kv_backend_return
+
+.kv_backend_begin_error:
+    ; Begin failed before a transaction became active; there is nothing to abort.
+.kv_backend_return:
     add     rsp, 136
     pop     r15
     pop     r14
@@ -699,9 +730,15 @@ transformer_set_kv_backend:
     jz      .invalid
     test    rsi, rsi
     jz      .invalid
+    cmp     qword [rsi + KV_OP_BEGIN], 0
+    je      .invalid
     cmp     qword [rsi + KV_OP_STORE_LAYER], 0
     je      .invalid
     cmp     qword [rsi + KV_OP_ATTENTION], 0
+    je      .invalid
+    cmp     qword [rsi + KV_OP_COMMIT], 0
+    je      .invalid
+    cmp     qword [rsi + KV_OP_ABORT], 0
     je      .invalid
     mov     [rdi + CTX_KV_BACKEND], rsi
     mov     [rdi + CTX_KV_USER], rdx
@@ -711,6 +748,20 @@ transformer_set_kv_backend:
     ret
 .invalid:
     mov     rax, -1
+    ret
+
+; Contiguous backend transaction lifecycle is intentionally a no-op.
+; These callbacks keep the same forward-pass structure as a transactional backend.
+kv_contiguous_begin:
+    xor     eax, eax
+    ret
+
+kv_contiguous_commit:
+    xor     eax, eax
+    ret
+
+kv_contiguous_abort:
+    xor     eax, eax
     ret
 
 ; Contiguous backend store operation.
@@ -1068,8 +1119,11 @@ gqa_attn_range:
 section .rodata
 align 8
 kv_backend_contiguous_ops:
+    dq kv_contiguous_begin
     dq kv_contiguous_store_layer
     dq kv_contiguous_attention
+    dq kv_contiguous_commit
+    dq kv_contiguous_abort
 
 align 4
 t_one: dd 1.0
