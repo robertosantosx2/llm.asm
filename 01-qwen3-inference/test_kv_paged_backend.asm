@@ -14,6 +14,9 @@ tr_begin: db "B"
 tr_store: db "S"
 tr_attn: db "A"
 tr_commit: db "C"
+out_char: db "0"
+fail_text: db "FAIL paged attention output/transaction mismatch",10
+fail_text_len equ $-fail_text
 
 %macro TRACE 1
     mov eax,1
@@ -146,6 +149,15 @@ _start:
     cmp r12d,16
     jne .commit
     movss xmm0,[rel att_out]
+    cvttss2si eax,xmm0
+    add al,'0'
+    mov [rel out_char],al
+    mov eax,1
+    mov edi,1
+    lea rsi,[rel out_char]
+    mov edx,1
+    syscall
+    movss xmm0,[rel att_out]
     subss xmm0,[rel expected8]
     andps xmm0,[rel abs_mask]
     ucomiss xmm0,[rel tolerance]
@@ -212,18 +224,10 @@ _start:
     jmp .exit
 
 .fail:
-    mov eax,ebp
-    xor edx,edx
-    mov ecx,10
-    div ecx
-    add al,'0'
-    add dl,'0'
-    mov [rel fail_stage],al
-    mov [rel fail_stage+1],dl
     mov eax,1
     mov edi,1
-    lea rsi,[rel failmsg]
-    mov edx,fail_len
+    lea rsi,[rel fail_text]
+    mov edx,fail_text_len
     syscall
     mov edi,1
 .exit:
