@@ -1,9 +1,9 @@
 # Strata integration: Qwen3 executor and paged-KV design
 
-**Status:** source-audited design; no runtime integration or performance claim.  
+**Status:** experimental single-slot paged runtime path under CI validation; no performance claim.  
 **Upstream scheduler:** llm.asm PR #14, commit `3522596a2c73af16fede0ddc2e085dd97a8d3b07`.  
 **SGF adapter:** sgf-rs PR #117, merged as `7e97f8b5c87ffe893400c33ec5c013e5d197bda6`.
-**Scheduler progress:** llm.asm PRs [#18](https://github.com/robertosantosx2/llm.asm/pull/18), [#19](https://github.com/robertosantosx2/llm.asm/pull/19), [#20](https://github.com/robertosantosx2/llm.asm/pull/20), [#22](https://github.com/robertosantosx2/llm.asm/pull/22), [#23](https://github.com/robertosantosx2/llm.asm/pull/23) and [#24](https://github.com/robertosantosx2/llm.asm/pull/24) are merged; [#25](https://github.com/robertosantosx2/llm.asm/pull/25) introduces the request-aware transformer KV backend boundary; [#26](https://github.com/robertosantosx2/llm.asm/pull/26) adds transaction lifecycle callbacks; [#27](https://github.com/robertosantosx2/llm.asm/pull/27) implements the scheduler-backed paged ops and page-wise attention.
+**Scheduler progress:** llm.asm PRs [#18](https://github.com/robertosantosx2/llm.asm/pull/18), [#19](https://github.com/robertosantosx2/llm.asm/pull/19), [#20](https://github.com/robertosantosx2/llm.asm/pull/20), [#22](https://github.com/robertosantosx2/llm.asm/pull/22), [#23](https://github.com/robertosantosx2/llm.asm/pull/23) and [#24](https://github.com/robertosantosx2/llm.asm/pull/24) are merged; [#25](https://github.com/robertosantosx2/llm.asm/pull/25) introduces the request-aware transformer KV backend boundary; [#26](https://github.com/robertosantosx2/llm.asm/pull/26) adds transaction lifecycle callbacks; [#27](https://github.com/robertosantosx2/llm.asm/pull/27) implements the scheduler-backed paged ops and page-wise attention; PR #28 adds opt-in single-slot Linux inference selection and lifecycle handling.
 
 ## Implementation checkpoint (2026-12-17)
 
@@ -15,11 +15,12 @@ The scheduler-side structured storage foundation is implemented on `main`, and t
 - PR #24 adds begin/stage-layer/commit/abort for one token, with per-layer K/V staging and a visibility fence that requires every model layer to complete.
 - PR #25 moves K/V writes and attention behind a request-aware ops table; the contiguous implementation remains the default. The context carries an opaque backend owner, slot and expected slot version.
 - PR #26 brackets each transformer forward pass with begin/commit/abort callbacks, propagates backend failures, and makes `run_tokens` stop rather than sample after a failed transaction. The contiguous callbacks are no-ops.
-- PR #27 (under CI) adds paged begin/store/attention/commit/abort callbacks. Attention resolves committed history a page at a time, reads the current staged token through the transaction span, and applies one global softmax across the complete causal prefix. Its native regression covers a 17-token prefix split across two fragmented physical pages.
+- PR #27 adds paged begin/store/attention/commit/abort callbacks. Attention resolves committed history a page at a time, reads the current staged token through the transaction span, and applies one global softmax across the complete causal prefix. Its native regression covers a 17-token prefix split across two fragmented physical pages.
+- PR #28 adds `--paged-kv` as an explicit single-slot Linux mode, allocates a scheduler-owned pool for the selected context length, omits the duplicate contiguous K/V arena allocation, and resets/releases the slot with chat lifecycle events. The default remains contiguous.
 
 The merged storage-owner changes have native regression coverage for fragmented physical page IDs, COW isolation, clone/truncate/release and pool reclamation. The PR #24 tests additionally exercise staged-layer visibility, duplicate-stage rejection, incomplete commit, abort and retry. GitHub CI also runs the Qwen3-0.6B QEMU smoke path.
 
-The paged ops table now exists and is exercised by a synthetic native attention test, but `model_init`/`run_tokens` do not select it. End-to-end Qwen3 still executes the contiguous path. No MSI-local or performance validation is claimed.
+The opt-in single-slot path is now wired through `model_init`, `transformer_forward` and `run_tokens`; PR #28 adds a real-model prefill-logit parity gate and a paged decode smoke in GitHub Actions. Until those checks pass, and the same path is validated locally on MSI, do not claim end-to-end parity or performance. The default inference path remains contiguous.
 
 ## Executive finding
 
