@@ -146,7 +146,7 @@ The serial one-token prepare/publish pieces are now present:
 - mem-layer: `sb_kv_slot_prepare_commit`, `sb_kv_slot_publish_commit`; legacy `sb_kv_slot_commit` remains a wrapper.
 - Coordinator: `orchestra_joint_publish`, `orchestra_joint_abort`.
 
-The coordinator requires scheduler slot ID and KV slot ID to match. It assumes one serial owner and no concurrent readers during its call; it is not a multi-thread atomic primitive. The transformer executor is not yet wired to these APIs.
+The coordinator requires scheduler slot ID and KV slot ID to match and receives the KV slot version captured immediately after begin. It rejects a stale KV lifetime without aborting a newer transaction that reused the numeric slot. It assumes one serial owner and no concurrent readers during its call; it is not a multi-thread atomic primitive. The transformer executor is not yet wired to these APIs.
 
 ## 11. Deferred work
 
