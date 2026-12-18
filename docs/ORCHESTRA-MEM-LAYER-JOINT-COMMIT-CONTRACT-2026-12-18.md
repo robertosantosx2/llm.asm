@@ -124,7 +124,7 @@ No failure path may sample the next token after a failed row.
 - Contiguous backend remains default and differential oracle; paged path remains opt-in.
 - MSI hardware validation of the integrated single-slot paged path remains pending. CI run 50257564272 passed Qwen3-0.6B paged/contiguous prefill parity (`max_abs=0`, `max_rel=0`), paged decode, paged chat reset, the scheduler-backed paged adapter regression and GRUB/QEMU boot.
 
-## 9. Required tests before implementation can merge
+## 9. Regression coverage and remaining test gates
 
 1. Prepare failure on each side leaves both committed cursors unchanged.
 2. Failure injected after every layer stage aborts the KV transaction and scheduler reservation.
@@ -139,11 +139,12 @@ No failure path may sample the next token after a failed row.
 ## 10. Implemented API checkpoint — 2026-12-18
 
 The serial one-token prepare/publish pieces are now present:
-- Scheduler: `sb_prepare_complete`, `sb_publish_complete`, `sb_abort_complete`.
+- Scheduler: `sb_prepare_complete`, `sb_publish_complete`, `sb_abort_complete`, `sb_finish`.
 - mem-layer: `sb_kv_slot_prepare_commit`, `sb_kv_slot_publish_commit`; legacy `sb_kv_slot_commit` remains a wrapper.
 - Coordinator: `orchestra_joint_publish`, `orchestra_joint_abort`.
+- Runtime: `run_tokens` turn admission/finish, transformer token-ID forwarding, paged backend work-row planning and coordinator-backed KV commit/abort.
 
-The coordinator requires scheduler slot ID and KV slot ID to match and receives the KV slot version captured immediately after begin. It rejects a stale KV lifetime without aborting a newer transaction that reused the numeric slot. It assumes one serial owner and no concurrent readers during its call; it is not a multi-thread atomic primitive. The opt-in paged transformer executor now consumes these APIs one token at a time; the contiguous path remains the default.
+The coordinator requires scheduler slot ID and KV slot ID to match and receives the KV slot version captured immediately after begin. It rejects a stale KV lifetime without aborting a newer transaction that reused the numeric slot. It assumes one serial owner and no concurrent readers during its call; it is not a multi-thread atomic primitive. The opt-in paged transformer executor consumes these APIs one token at a time; the contiguous path remains the default. CI run 50257564272 passed the scheduler-backed paged adapter and Qwen3-0.6B paged/contiguous prefill parity (`max_abs=0`, `max_rel=0`), decode, chat reset and GRUB/QEMU checks. Multi-turn end-to-end chat continuation and MSI hardware validation remain untested.
 
 ## 11. Deferred work
 
