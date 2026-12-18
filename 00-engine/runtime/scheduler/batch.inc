@@ -467,6 +467,23 @@ sb_complete:
     ret
 
 ; sb_release(arena, slot) cancels/finishes a request and releases all KV.
+; sb_finish(arena, slot) -> 0 or a negative error.
+; Deactivate a completed request without truncating token history or freeing
+; its pages. This permits the next chat turn to extend the same slot via admit.
+sb_finish:
+    cmp esi,[rdi+arena.slots]
+    jae invalid
+    ABI_CALL row_addr
+    cmp dword [rax+seq.pending_active],0
+    jne invalid
+    cmp dword [rax+seq.active],0
+    je .finished
+    mov dword [rax+seq.active],0
+    inc qword [rax+seq.version]
+.finished:
+    xor eax,eax
+    ret
+
 sb_release:
     cmp esi,[rdi+arena.slots]
     jae invalid

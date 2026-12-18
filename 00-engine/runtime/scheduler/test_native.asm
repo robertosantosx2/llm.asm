@@ -128,6 +128,76 @@ _start:
     call sb_free_blocks
     cmp eax,2
     jne .fail
+    ; Finishing a request preserves history/pages for the next chat turn.
+    mov rdi,r12
+    mov esi,2
+    mov edx,2
+    mov ecx,2
+    call sb_admit
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    lea rsi,[rel work_row]
+    mov edx,1
+    mov ecx,1
+    mov r8d,1
+    call sb_plan
+    cmp eax,1
+    jne .fail
+    mov rdi,r12
+    lea rsi,[rel work_row]
+    lea rdx,[rel delta]
+    xor ecx,ecx
+    call sb_prepare_complete
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    lea rsi,[rel work_row]
+    call sb_publish_complete
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    mov esi,2
+    call sb_finish
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    mov esi,2
+    call sb_length
+    cmp eax,1
+    jne .fail
+    ; A subsequent admission resumes at the preserved committed length.
+    mov rdi,r12
+    mov esi,2
+    mov edx,2
+    xor ecx,ecx
+    call sb_admit
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    lea rsi,[rel work_row]
+    mov edx,1
+    mov ecx,1
+    mov r8d,1
+    call sb_plan
+    cmp eax,1
+    jne .fail
+    cmp dword [work_row+work.pos],1
+    jne .fail
+    mov rdi,r12
+    mov esi,2
+    call sb_finish
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    mov esi,2
+    call sb_release
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    call sb_free_blocks
+    cmp eax,2
+    jne .fail
     ; Prepared completion remains invisible until publish and can be aborted.
     mov rdi,r12
     mov esi,2

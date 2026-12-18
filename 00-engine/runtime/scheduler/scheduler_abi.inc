@@ -62,7 +62,7 @@ endstruc
 %endif
 SB_DECL sb_create, sb_destroy, sb_extend, sb_truncate, sb_clone, sb_length
 SB_DECL sb_token, sb_kv, sb_free_blocks, sb_publish, sb_match, sb_evict
-SB_DECL sb_admit, sb_plan, sb_complete, sb_prepare_complete, sb_publish_complete, sb_abort_complete, sb_release, sb_verify_tree, sb_verify_sample
+SB_DECL sb_admit, sb_finish, sb_plan, sb_complete, sb_prepare_complete, sb_publish_complete, sb_abort_complete, sb_release, sb_verify_tree, sb_verify_sample
 SB_DECL sb_kv_layout_init, sb_kv_layout_offset, sb_kv_span
 %undef SB_DECL
 
