@@ -11,9 +11,10 @@
 %else
 %define ORCH_DECL extern
 %endif
-; orchestra_joint_publish(scheduler, work*, kv_pool, kv_slot) -> 0 / error.
+; orchestra_joint_publish(scheduler, work*, kv_pool, kv_slot, expected_kv_version) -> 0 / error.
+; Capture expected_kv_version with sb_kv_slot_version immediately after begin.
 ; The initial vertical slice requires scheduler slot == KV slot and count == 1.
-; orchestra_joint_abort(scheduler, work*, kv_pool, kv_slot) aborts both sides.
+; orchestra_joint_abort(scheduler, work*, kv_pool, kv_slot, expected_kv_version) aborts both sides only if the KV lifetime still matches.
 ORCH_DECL orchestra_joint_publish, orchestra_joint_abort
 %undef ORCH_DECL
 %endif
