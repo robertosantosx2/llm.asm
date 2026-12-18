@@ -221,6 +221,12 @@ _start:
 
     mov rdi,[rel sched_arena]
     xor esi,esi
+    call sb_length
+    cmp eax,17
+    jne .fail
+
+    mov rdi,[rel sched_arena]
+    xor esi,esi
     call sb_release
     test rax,rax
     jnz .fail
