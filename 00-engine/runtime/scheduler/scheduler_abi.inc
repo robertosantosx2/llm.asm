@@ -62,7 +62,7 @@ endstruc
 %endif
 SB_DECL sb_create, sb_destroy, sb_extend, sb_truncate, sb_clone, sb_length
 SB_DECL sb_token, sb_kv, sb_free_blocks, sb_publish, sb_match, sb_evict
-SB_DECL sb_admit, sb_plan, sb_complete, sb_release, sb_verify_tree, sb_verify_sample
+SB_DECL sb_admit, sb_plan, sb_complete, sb_prepare_complete, sb_publish_complete, sb_abort_complete, sb_release, sb_verify_tree, sb_verify_sample
 SB_DECL sb_kv_layout_init, sb_kv_layout_offset, sb_kv_span
 %undef SB_DECL
 
@@ -108,6 +108,11 @@ struc seq
  .prompt:   resd 1       ; absolute end of prefill (exclusive)
  .end:      resd 1       ; absolute end of decode (exclusive)
  .version:  resq 1       ; invalidates outstanding plans on mutation or slot reuse
+ .pending_active: resd 1 ; one prepared single-token completion, owned by this slot
+ .pending_flags:  resd 1 ; bit 0: a fresh/COW page is reserved but not yet mapped
+ .pending_pos:    resd 1 ; absolute token position reserved by prepare
+ .pending_page:   resd 1 ; reserved or exclusively writable target page
+ .pending_version:resq 1 ; scheduler version captured from the work row
 endstruc
 struc radix
  .parent:   resd 1
