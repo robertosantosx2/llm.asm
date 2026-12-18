@@ -76,7 +76,7 @@ $(BUILD)/test-native: $(BUILD)/native.o $(BUILD)/scheduler.o
 $(BUILD)/orchestra_commit.o: orchestra_commit.asm orchestra_commit_abi.inc scheduler_abi.inc kv_tx_abi.inc | $(BUILD)
 	$(NASM) $(ASMFLAGS) -o $@ $<
 
-$(BUILD)/test_orchestra_commit.o: test_orchestra_commit.asm orchestra_commit_abi.inc | $(BUILD)
+$(BUILD)/test_orchestra_commit.o: test_orchestra_commit.asm orchestra_commit_abi.inc scheduler_abi.inc kv_tx_abi.inc kv_slots_abi.inc kv_pool_abi.inc | $(BUILD)
 	$(NASM) $(ASMFLAGS) -o $@ $<
 
 $(BUILD)/test-orchestra: $(BUILD)/scheduler.o $(BUILD)/kv_layout.o $(BUILD)/kv_span.o $(BUILD)/kv_pool.o $(BUILD)/kv_slots.o $(BUILD)/kv_tx.o $(BUILD)/orchestra_commit.o $(BUILD)/test_orchestra_commit.o
