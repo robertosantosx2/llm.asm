@@ -488,6 +488,6 @@ sb_release:
     mov dword [r11+seq.pending_page],NO_PARENT
 .release_slot:
     mov dword [r11+seq.active],0
-    inc qword [rax+seq.version]
+    inc qword [r11+seq.version]
     xor edx,edx
     jmp sb_truncate
