@@ -121,7 +121,7 @@ The `kv_tx.asm` layer adds a per-slot token transaction on top of logical slot o
 
 Begin, commit and abort advance the slot version. Ordinary clone, truncate, direct length publication and page reservation are rejected while a transaction is active. The legacy `sb_kv_slot_commit_length` remains a low-level visibility fence for pre-staged callers; inference should use the all-layer transaction API.
 
-The transformer paged backend already calls these mem-layer transaction APIs. What remains unwired is Orchestra work-row planning and the joint coordinator inside `run_tokens`. Run `make test-kv-tx` for the native storage transaction regression and `make test-orchestra` for the scheduler/KV coordinator regression.
+The opt-in paged runtime now uses Orchestra work rows end to end: `run_tokens` admits/finishes turns, the paged backend plans one token per row, and the coordinator publishes scheduler history with mem-layer KV. Scheduler and KV committed lengths are checked against the chat position at admission. Run `make test-kv-paged` for the scheduler-backed paged adapter regression, `make test-orchestra` for joint-commit rollback/stale-generation coverage, and `make test` for the scheduler suite.
 
 ## Orchestra joint commit coordinator
 
