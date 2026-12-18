@@ -11,7 +11,7 @@ section .bss
 alignb 8
 layout: resb kv_layout_size
 pool: resq 1
-arena: resq 1
+sched_arena: resq 1
 work_row: resb work_size
 key0: resb 8
 val0: resb 8
@@ -57,7 +57,7 @@ _start:
     call sb_create
     test rax,rax
     jz .fail
-    mov [rel arena],rax
+    mov [rel sched_arena],rax
     mov byte [rel key0],0x11
     mov byte [rel val0],0x21
     mov byte [rel key1],0x12
@@ -65,14 +65,14 @@ _start:
     mov ebp,2
 
     ; First token: both owners stage position zero and publish together.
-    mov rdi,[rel arena]
+    mov rdi,[rel sched_arena]
     xor esi,esi
     mov edx,1
     xor ecx,ecx
     call sb_admit
     test rax,rax
     jnz .fail
-    mov rdi,[rel arena]
+    mov rdi,[rel sched_arena]
     lea rsi,[rel work_row]
     mov edx,1
     mov ecx,1
@@ -80,7 +80,7 @@ _start:
     call sb_plan
     cmp eax,1
     jne .fail
-    mov rdi,[rel arena]
+    mov rdi,[rel sched_arena]
     lea rsi,[rel work_row]
     lea rdx,[rel token0]
     xor ecx,ecx
@@ -111,19 +111,19 @@ _start:
     call sb_kv_slot_stage_layer
     test rax,rax
     jnz .fail
-    mov rdi,[rel arena]
+    mov rdi,[rel sched_arena]
     lea rsi,[rel work_row]
     mov rdx,[rel pool]
     xor ecx,ecx
     call orchestra_joint_publish
     test rax,rax
     jnz .fail
-    mov rdi,[rel arena]
+    mov rdi,[rel sched_arena]
     xor esi,esi
     call sb_length
     cmp eax,1
     jne .fail
-    mov rdi,[rel arena]
+    mov rdi,[rel sched_arena]
     xor esi,esi
     xor edx,edx
     call sb_token
@@ -137,7 +137,7 @@ _start:
     mov ebp,3
 
     ; Reset both owners and admit a two-token prompt for failure/rollback tests.
-    mov rdi,[rel arena]
+    mov rdi,[rel sched_arena]
     xor esi,esi
     call sb_release
     test rax,rax
@@ -147,14 +147,14 @@ _start:
     call sb_kv_slot_release
     test rax,rax
     jnz .fail
-    mov rdi,[rel arena]
+    mov rdi,[rel sched_arena]
     xor esi,esi
     mov edx,2
     xor ecx,ecx
     call sb_admit
     test rax,rax
     jnz .fail
-    mov rdi,[rel arena]
+    mov rdi,[rel sched_arena]
     lea rsi,[rel work_row]
     mov edx,1
     mov ecx,1
@@ -162,7 +162,7 @@ _start:
     call sb_plan
     cmp eax,1
     jne .fail
-    mov rdi,[rel arena]
+    mov rdi,[rel sched_arena]
     lea rsi,[rel work_row]
     lea rdx,[rel token1]
     xor ecx,ecx
@@ -185,14 +185,14 @@ _start:
     call sb_kv_slot_stage_layer
     test rax,rax
     jnz .fail
-    mov rdi,[rel arena]
+    mov rdi,[rel sched_arena]
     lea rsi,[rel work_row]
     mov rdx,[rel pool]
     xor ecx,ecx
     call orchestra_joint_publish
     cmp rax,SB_INVALID
     jne .fail
-    mov rdi,[rel arena]
+    mov rdi,[rel sched_arena]
     xor esi,esi
     call sb_length
     test eax,eax
@@ -205,7 +205,7 @@ _start:
     mov ebp,4
 
     ; Explicit abort also clears both sides and leaves the work row retryable.
-    mov rdi,[rel arena]
+    mov rdi,[rel sched_arena]
     lea rsi,[rel work_row]
     lea rdx,[rel token1]
     xor ecx,ecx
@@ -227,14 +227,14 @@ _start:
     call sb_kv_slot_stage_layer
     test rax,rax
     jnz .fail
-    mov rdi,[rel arena]
+    mov rdi,[rel sched_arena]
     lea rsi,[rel work_row]
     mov rdx,[rel pool]
     xor ecx,ecx
     call orchestra_joint_abort
     test rax,rax
     jnz .fail
-    mov rdi,[rel arena]
+    mov rdi,[rel sched_arena]
     xor esi,esi
     call sb_length
     test eax,eax
@@ -247,7 +247,7 @@ _start:
     mov ebp,5
 
     ; Retry the same row with every layer staged and publish successfully.
-    mov rdi,[rel arena]
+    mov rdi,[rel sched_arena]
     lea rsi,[rel work_row]
     lea rdx,[rel token1]
     xor ecx,ecx
@@ -278,14 +278,14 @@ _start:
     call sb_kv_slot_stage_layer
     test rax,rax
     jnz .fail
-    mov rdi,[rel arena]
+    mov rdi,[rel sched_arena]
     lea rsi,[rel work_row]
     mov rdx,[rel pool]
     xor ecx,ecx
     call orchestra_joint_publish
     test rax,rax
     jnz .fail
-    mov rdi,[rel arena]
+    mov rdi,[rel sched_arena]
     xor esi,esi
     call sb_length
     cmp eax,1
@@ -295,7 +295,7 @@ _start:
     call sb_kv_slot_length
     cmp eax,1
     jne .fail
-    mov rdi,[rel arena]
+    mov rdi,[rel sched_arena]
     lea rsi,[rel work_row]
     lea rdx,[rel token1]
     xor ecx,ecx
@@ -304,7 +304,7 @@ _start:
     jne .fail
     mov ebp,6
 
-    mov rdi,[rel arena]
+    mov rdi,[rel sched_arena]
     xor esi,esi
     call sb_release
     test rax,rax
@@ -314,7 +314,7 @@ _start:
     call sb_kv_slot_release
     test rax,rax
     jnz .fail
-    mov rdi,[rel arena]
+    mov rdi,[rel sched_arena]
     call sb_destroy
     test rax,rax
     jnz .fail
