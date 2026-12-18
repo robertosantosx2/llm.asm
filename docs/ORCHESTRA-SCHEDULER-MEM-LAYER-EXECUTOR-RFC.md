@@ -7,9 +7,9 @@
 
 ## 1. Purpose
 
-Terminology: **Orchestra** is the runtime/integration architecture. **mem-layer** is its memory subsystem, including the mem-layer structured paged-KV pool. The name *Strata* is intentionally not used for either component, to avoid collision with the established Strata inference engine.
+Terminology: **Orchestra** is the runtime/integration architecture. **mem-layer** is its memory subsystem, including the structured paged-KV pool. The name *Strata* is intentionally not used for either component, to avoid collision with the established Strata inference engine.
 
-Define the next safe integration step: make scheduler work rows the authority for request admission and execution while retaining the mem-layer structured paged-KV pool as the authority for K/V storage.
+This RFC defines the next safe integration step: make scheduler work rows the authority for request admission and execution while retaining the structured paged-KV pool as the authority for K/V storage.
 
 The current `run_tokens` path still owns one active token history and calls the mem-layer KV slot/transaction APIs directly. It does not consume `sb_plan` rows or complete them through `sb_complete`. The legacy opaque per-token KV-record ABI and the structured page-pool/slot transaction APIs are distinct contracts. This RFC does not silently reinterpret one as the other.
 
@@ -27,7 +27,7 @@ The first implementation should remain serial. Parallel workers and continuous b
 | Concern | Current / intended owner |
 |---|---|
 | Request admission, token history, work rows, slot generations/versions | scheduler |
-| Physical K/V pages, logical page maps, refcounts, COW, committed KV length | mem-layer structured KV pool and slot |
+| Physical K/V pages, logical page maps, refcounts, COW, committed KV length | mem-layer pool and slot |
 | Model activations, logits, sampling, token execution | Qwen3 executor |
 | Cross-subsystem commit coordination | new executor transaction coordinator |
 | Lifecycle observation | SGF adapter/producer; observer must not own runtime state |
