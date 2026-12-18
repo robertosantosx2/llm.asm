@@ -35,7 +35,7 @@ This is a layout-arithmetic primitive only. A paged storage owner, page-span lif
 
 1. Restore any matching prefix into an empty slot. Call `sb_admit` with the absolute prompt length and the number of decode forwards to schedule.
 2. Call `sb_plan` with an output row capacity, total token budget and maximum prefill chunk. It scans occupied slots round-robin. Each emitted row names its slot, phase, absolute position, token count and version. Decode contributes one token per slot. Prefill can occupy the remaining budget up to its chunk limit.
-3. Run the selected rows and pass their IDs and KV to `sb_complete`. Completion checks the slot version and position before appending. A released, rolled back or reused slot rejects obsolete work. An out-of-space completion can be retried after releasing capacity.
+3. Legacy callers may pass selected rows to `sb_complete`. The Orchestra single-token path instead calls `sb_prepare_complete` with the token ID before execution; it reserves token-history storage without advancing the visible length. Run the token through mem-layer's `sb_kv_slot_begin` / `sb_kv_slot_stage_layer`, then call `orchestra_joint_publish` only after every layer succeeds. A failure before publication uses `orchestra_joint_abort` and leaves both committed lengths unchanged. A released, rolled back or reused slot rejects obsolete work.
 4. A slot reaching its admitted end becomes inactive and keeps its history for publication or inspection. Release it before using it for an unrelated request. Cancellation can release an active slot between batches.
 
 Each arena has one mutation owner. An executor must finish reading borrowed KV pointers before mutating that arena. Use separate arenas for incompatible model weights, positional conventions or KV representations. The ABI and structure layouts for NASM callers are in [scheduler_abi.inc](scheduler_abi.inc).
@@ -122,3 +122,15 @@ The `kv_tx.asm` layer adds a per-slot token transaction on top of logical slot o
 Begin, commit and abort advance the slot version. Ordinary clone, truncate, direct length publication and page reservation are rejected while a transaction is active. The legacy `sb_kv_slot_commit_length` remains a low-level visibility fence for pre-staged callers; inference should use the all-layer transaction API.
 
 This is still a storage-owner API, not an inference integration. The transformer does not yet call these functions, and no scheduler work row is wired to token execution. Run `make test-kv-tx` for the native transaction regression.
+
+## Orchestra joint commit coordinator
+
+`orchestra_commit.asm` composes the scheduler's prepared token-history reservation with mem-layer's prepared all-layer KV transaction:
+
+- `orchestra_joint_publish(scheduler, work, kv_pool, kv_slot)` requires a copied one-token row, matching scheduler/KV slot numbers and identical committed positions. It prepares KV publication, publishes the scheduler reservation, then publishes KV.
+- `orchestra_joint_abort(scheduler, work, kv_pool, kv_slot)` attempts both aborts even if one cleanup reports an error. On cleanup failure, the caller must retain both owner handles for recovery.
+- `ORCH_PARTIAL_COMMIT` reports an invariant violation if KV publication unexpectedly fails after scheduler publication. With the prepared-state fences and single-owner contract, this path is not expected.
+
+The coordinator is serial and single-owner: no callback, allocation, scheduler turn, concurrent reader or worker may observe either owner during its call. It is not a multi-thread atomic transaction. Slot IDs are directly aligned in this first slice; independent slot mapping and multi-slot interleaving remain deferred.
+
+Run `make test-orchestra` or the full `make test` suite for success, incomplete-layer rollback, explicit abort, retry and stale-row coverage.
