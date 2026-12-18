@@ -1,19 +1,12 @@
 # Orchestra scheduler ↔ mem-layer paged-KV executor integration RFC
 
-**Status:** staged implementation; scheduler and mem-layer prepare/publish APIs plus the serial joint-commit coordinator are implemented. The opt-in paged transformer path now consumes one scheduler work row per token and commits/aborts through the joint coordinator.  
+**Status:** serial single-slot integration implemented in the opt-in paged path; the contiguous backend remains default. Multi-slot and parallel execution are not implemented.  
 **Date:** 2026-12-18  
 **Depends on:** merged scheduler and mem-layer transaction work (#34–#39), the serial Orchestra coordinator, and the pointer-free SGF-RS `SchedulerWork` mirror.  
 **Validation boundary:** GitHub CI run 50257564272 passed scheduler/mem-layer native suites, the scheduler-backed paged adapter, repository build/check-all, Qwen3 paged/contiguous parity, paged decode/chat reset and GRUB/QEMU boot. MSI hardware validation of the integrated single-slot path is still pending. No multi-slot correctness, throughput, or hardware-readiness claim is made.
 
 
 
-## 0.2. Runtime integration checkpoint — 2026-12-18
-
-- `transformer_paged_init` creates the mem-layer pool and a one-slot scheduler arena; reset/free operate on both owners.
-- `run_tokens` admits turns only when scheduler history length and committed KV length both match the chat position. Chat turns call `sb_finish` to preserve history; one-shot paged runs reset both owners.
-- `transformer_forward` forwards the input token ID to the paged backend. The backend plans one work row, prepares scheduler token history, begins/stages KV and publishes/aborts through `orchestra_joint_publish` / `orchestra_joint_abort`, fenced by the KV slot version captured after begin.
-- CI run 50257564272 passed the scheduler/mem-layer native suites, paged backend regression, Qwen3-0.6B paged/contiguous prefill parity (`max_abs=0`, `max_rel=0`), paged decode, paged chat reset and GRUB/QEMU boot.
-- The end-to-end path is still serial, one slot, one token per row. A multi-turn chat continuation test, MSI hardware validation, multi-slot batching, SGF producer and parallel workers remain open.
 ## 0.1. Implementation checkpoint — 2026-12-18
 
 The following serial transaction primitives are now implemented in the fork:
@@ -24,15 +17,22 @@ The following serial transaction primitives are now implemented in the fork:
 
 These APIs establish a tested coordinator boundary, not a concurrent multi-thread atomic transaction. No concurrent reader/worker may observe either owner during the coordinator call. `run_tokens` now admits and finishes scheduler turns; the paged backend plans one-token work rows and uses the joint coordinator. Multi-slot interleaving, a multi-turn end-to-end conversation regression, the SGF producer and parallel workers remain future slices. MSI hardware validation of the integrated single-slot paged path remains pending.
 
+## 0.2. Runtime integration checkpoint — 2026-12-18
+
+- `transformer_paged_init` creates the mem-layer pool and a one-slot scheduler arena; reset/free operate on both owners.
+- `run_tokens` admits turns only when scheduler history length and committed KV length both match the chat position. Chat turns call `sb_finish` to preserve history; one-shot paged runs reset both owners.
+- `transformer_forward` forwards the input token ID to the paged backend. The backend plans one work row, prepares scheduler token history, begins/stages KV and publishes/aborts through `orchestra_joint_publish` / `orchestra_joint_abort`, fenced by the KV slot version captured after begin.
+- CI run 50257564272 passed the scheduler/mem-layer native suites, paged backend regression, Qwen3-0.6B paged/contiguous prefill parity (`max_abs=0`, `max_rel=0`), paged decode, paged chat reset and GRUB/QEMU boot.
+- The end-to-end path is still serial, one slot, one token per row. A multi-turn chat continuation test, MSI hardware validation, multi-slot batching, SGF producer and parallel workers remain open.
 ## 1. Purpose
 
 Terminology: **Orchestra** is the runtime/integration architecture. **mem-layer** is its memory subsystem, including the structured paged-KV pool. The name *Strata* is intentionally not used for either component, to avoid collision with the established Strata inference engine.
 
-This RFC defines the next safe integration step: make scheduler work rows the authority for request admission and execution while retaining the structured paged-KV pool as the authority for K/V storage.
+This RFC records the implemented serial integration: scheduler work rows govern opt-in paged request admission and token execution while mem-layer remains the sole owner of structured paged K/V.
 
 In opt-in `--paged-kv` mode, `run_tokens` admits a turn against scheduler and mem-layer committed lengths, then finishes the turn without discarding history in chat mode. Each paged backend begin plans one scheduler row, prepares the token ID, and begins the mem-layer transaction; all-layer KV publication and scheduler history publication go through the joint coordinator. The legacy opaque per-token KV-record ABI remains separate and is not used to store structured K/V.
 
-The intended end state is:
+The serial implementation now achieves the first three properties below; pointer-free SGF observation remains future work:
 
 1. scheduler admission and planning identify the request, slot, phase, position, token count, and version;
 2. the executor validates and executes that reservation in causal order;
@@ -246,7 +246,7 @@ CI run 50257564272 validates the integrated scheduler-row path: Qwen3-0.6B paged
 - No removal of the contiguous backend or default-mode change.
 - No claim that the pending MSI validation has occurred.
 
-## 11. Decision requested in review
+## 11. Remaining decisions before multi-slot/SGF expansion
 
 Before expanding beyond the single-slot path, review these remaining questions:
 
