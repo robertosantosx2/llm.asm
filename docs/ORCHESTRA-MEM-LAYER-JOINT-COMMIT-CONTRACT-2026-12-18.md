@@ -1,6 +1,6 @@
 # Orchestra ↔ mem-layer joint transaction contract
 
-**Status:** implemented serial transaction contract, 2026-12-18. The prepare/publish APIs and coordinator are present; the transformer executor is not yet wired to scheduler work rows.  
+**Status:** implemented serial transaction contract, 2026-12-18. The prepare/publish APIs and coordinator are wired into the opt-in paged transformer path: `run_tokens` admits/finishes turns and the backend plans one token per scheduler row.  
 **Depends on:** the API compatibility audit and the existing scheduler + structured paged-KV transaction APIs.  
 **Scope:** serial single-token vertical slice only.
 
@@ -146,7 +146,7 @@ The serial one-token prepare/publish pieces are now present:
 - mem-layer: `sb_kv_slot_prepare_commit`, `sb_kv_slot_publish_commit`; legacy `sb_kv_slot_commit` remains a wrapper.
 - Coordinator: `orchestra_joint_publish`, `orchestra_joint_abort`.
 
-The coordinator requires scheduler slot ID and KV slot ID to match and receives the KV slot version captured immediately after begin. It rejects a stale KV lifetime without aborting a newer transaction that reused the numeric slot. It assumes one serial owner and no concurrent readers during its call; it is not a multi-thread atomic primitive. The transformer executor is not yet wired to these APIs.
+The coordinator requires scheduler slot ID and KV slot ID to match and receives the KV slot version captured immediately after begin. It rejects a stale KV lifetime without aborting a newer transaction that reused the numeric slot. It assumes one serial owner and no concurrent readers during its call; it is not a multi-thread atomic primitive. The opt-in paged transformer executor now consumes these APIs one token at a time; the contiguous path remains the default.
 
 ## 11. Deferred work
 
