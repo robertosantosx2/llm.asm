@@ -121,7 +121,7 @@ The `kv_tx.asm` layer adds a per-slot token transaction on top of logical slot o
 
 Begin, commit and abort advance the slot version. Ordinary clone, truncate, direct length publication and page reservation are rejected while a transaction is active. The legacy `sb_kv_slot_commit_length` remains a low-level visibility fence for pre-staged callers; inference should use the all-layer transaction API.
 
-This is still a storage-owner API, not an inference integration. The transformer does not yet call these functions, and no scheduler work row is wired to token execution. Run `make test-kv-tx` for the native transaction regression.
+The transformer paged backend already calls these mem-layer transaction APIs. What remains unwired is Orchestra work-row planning and the joint coordinator inside `run_tokens`. Run `make test-kv-tx` for the native storage transaction regression and `make test-orchestra` for the scheduler/KV coordinator regression.
 
 ## Orchestra joint commit coordinator
 

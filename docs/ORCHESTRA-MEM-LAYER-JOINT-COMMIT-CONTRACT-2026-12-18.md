@@ -1,6 +1,6 @@
 # Orchestra ↔ mem-layer joint transaction contract
 
-**Status:** integration contract proposal, 2026-12-18. No executor/work-row integration is implemented.  
+**Status:** implemented serial transaction contract, 2026-12-18. The prepare/publish APIs and coordinator are present; the transformer executor is not yet wired to scheduler work rows.  
 **Depends on:** the API compatibility audit and the existing scheduler + structured paged-KV transaction APIs.  
 **Scope:** serial single-token vertical slice only.
 
