@@ -1,10 +1,12 @@
 bits 64
 default rel
 %include "constants.inc"
-%include "kv_tx_abi.inc"
+%include "orchestra_commit_abi.inc"
 
 global _start
 extern kv_backend_paged_ops
+extern kv_paged_bind_scheduler
+extern kv_paged_unbind_scheduler
 
 section .rodata
 ok: db "PASS paged backend global softmax across physical-page boundary and abort",10
@@ -22,6 +24,7 @@ alignb 16
 ctx: resb CTX_SIZE
 layout: resb kv_layout_size
 pool: resq 1
+sched_arena: resq 1
 q_vec: resd 32
 k_vec: resd 32
 v_vec: resd 32
@@ -56,6 +59,27 @@ _start:
     mov esi,1
     mov edx,32
     call sb_kv_pool_slots_init
+    test rax,rax
+    jnz .fail
+    ; Create and bind a one-slot scheduler arena for the paged adapter.
+    mov edi,2
+    mov esi,1
+    mov edx,32
+    mov ecx,1
+    xor r8d,r8d
+    call sb_create
+    test rax,rax
+    jz .fail
+    mov [rel sched_arena],rax
+    mov rdi,rax
+    call kv_paged_bind_scheduler
+    test rax,rax
+    jnz .fail
+    mov rdi,[rel sched_arena]
+    xor esi,esi
+    mov edx,32
+    xor ecx,ecx
+    call sb_admit
     test rax,rax
     jnz .fail
     mov ebp,2
@@ -104,6 +128,7 @@ _start:
     lea rdi,[rel ctx]
     mov rsi,[rel pool]
     mov edx,r12d
+    mov ecx,r12d
     call [rel kv_backend_paged_ops+KV_OP_BEGIN]
     test rax,rax
     js .fail
@@ -158,13 +183,20 @@ _start:
     cmp r12d,17
     jb .token_loop
 
-    ; Abort a staged token and prove committed length stays at 17.
+    mov rdi,[rel sched_arena]
+    xor esi,esi
+    call sb_length
+    cmp eax,17
+    jne .fail
+
+    ; Abort a staged token and prove both committed lengths stay at 17.
     mov eax,17
     cvtsi2ss xmm0,eax
     vmovss [rel v_vec],xmm0
     lea rdi,[rel ctx]
     mov rsi,[rel pool]
     mov edx,17
+    mov ecx,17
     call [rel kv_backend_paged_ops+KV_OP_BEGIN]
     test rax,rax
     js .fail
@@ -186,6 +218,17 @@ _start:
     call sb_kv_slot_length
     cmp eax,17
     jne .fail
+
+    mov rdi,[rel sched_arena]
+    xor esi,esi
+    call sb_release
+    test rax,rax
+    jnz .fail
+    call kv_paged_unbind_scheduler
+    mov rdi,[rel sched_arena]
+    call sb_destroy
+    test rax,rax
+    jnz .fail
 
     mov rdi,[rel pool]
     xor esi,esi
