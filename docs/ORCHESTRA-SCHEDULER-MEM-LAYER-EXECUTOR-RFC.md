@@ -12,7 +12,7 @@ The following serial transaction primitives are now implemented in the fork:
 
 - `sb_prepare_complete` / `sb_publish_complete` / `sb_abort_complete`: one-token scheduler history reservation, invisible until publication, with page reservation/COW and stale-row fencing.
 - `sb_kv_slot_prepare_commit` / `sb_kv_slot_publish_commit`: all-layer KV validation and frozen publication; the original `sb_kv_slot_commit` remains a compatibility wrapper.
-- `orchestra_joint_publish` / `orchestra_joint_abort`: compose both prepared sides under the single-owner serial execution rule. The first slice requires scheduler slot ID = KV slot ID and one token per row.
+- `orchestra_joint_publish` / `orchestra_joint_abort`: compose both prepared sides under the single-owner serial execution rule. The caller passes the KV slot version captured immediately after begin; a stale version is rejected without touching a newer transaction. The first slice requires scheduler slot ID = KV slot ID and one token per row.
 
 These APIs establish a tested coordinator boundary, not a concurrent multi-thread atomic transaction. No concurrent reader/worker may observe either owner during the coordinator call. The direct `run_tokens` loop is still not wired to `sb_plan`; the executor adapter, multi-slot interleaving, SGF producer and parallel workers remain future slices. MSI validation of the existing paged path remains pending.
 
