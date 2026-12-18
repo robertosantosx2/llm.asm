@@ -131,15 +131,6 @@ transformer_paged_init:
     test    rax, rax
     js      .destroy_pool
 
-    lea     rdi, [rel g_ctx]
-    lea     rsi, [rel kv_backend_paged_ops]
-    mov     rdx, r13
-    xor     ecx, ecx
-    xor     r8d, r8d
-    call    transformer_set_kv_backend
-    test    rax, rax
-    js      .release_slot
-
     ; Create a scheduler arena with one page per logical KV page. The opaque
     ; scheduler KV stride is one byte; structured K/V remains mem-layer-owned.
     mov     edi, r12d
