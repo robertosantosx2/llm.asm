@@ -265,6 +265,7 @@ transformer_paged_reset:
     jz      .ok
     push    rbx
     push    rbp
+    sub     rsp, 8
     mov     rbx, rdi
     mov     rbp, [rel g_orchestra_scheduler]
     test    rbp, rbp
@@ -285,6 +286,7 @@ transformer_paged_reset:
     mov     [rel g_ctx + CTX_KV_VERSION], rax
     xor     eax, eax
 .done:
+    add     rsp, 8
     pop     rbp
     pop     rbx
     ret
@@ -299,6 +301,7 @@ transformer_paged_free:
     jz      .done
     push    rbx
     push    rbp
+    sub     rsp, 8
     mov     rbx, rdi
     mov     rbp, [rel g_orchestra_scheduler]
     call    kv_paged_unbind_scheduler
@@ -323,6 +326,7 @@ transformer_paged_free:
     mov     qword [rdi + CTX_KV_USER], 0
     mov     qword [rdi + CTX_KV_SLOT], -1
     mov     qword [rdi + CTX_KV_VERSION], 0
+    add     rsp, 8
     pop     rbp
     pop     rbx
 .done:
