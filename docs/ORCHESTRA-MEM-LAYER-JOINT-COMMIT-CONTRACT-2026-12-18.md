@@ -138,7 +138,17 @@ No failure path may sample the next token after a failed row.
 7. Allocation/COW failure and cleanup failure preserve a recoverable owner handle.
 8. Differential logits/token parity against contiguous KV remains intact for the supported test matrix.
 
-## 10. Deferred work
+
+## 10. Implemented API checkpoint — 2026-12-18
+
+The serial one-token prepare/publish pieces are now present:
+- Scheduler: `sb_prepare_complete`, `sb_publish_complete`, `sb_abort_complete`.
+- mem-layer: `sb_kv_slot_prepare_commit`, `sb_kv_slot_publish_commit`; legacy `sb_kv_slot_commit` remains a wrapper.
+- Coordinator: `orchestra_joint_publish`, `orchestra_joint_abort`.
+
+The coordinator requires scheduler slot ID and KV slot ID to match and receives the KV slot version captured immediately after begin. It rejects a stale KV lifetime without aborting a newer transaction that reused the numeric slot. It assumes one serial owner and no concurrent readers during its call; it is not a multi-thread atomic primitive. The transformer executor is not yet wired to these APIs.
+
+## 11. Deferred work
 
 After the single-token serial path:
 1. serial multi-slot interleaving with independent request contexts and explicit fairness;

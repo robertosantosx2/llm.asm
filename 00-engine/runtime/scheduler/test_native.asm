@@ -249,6 +249,126 @@ _start:
     call sb_free_blocks
     cmp eax,2
     jne .fail
+    ; Prepared append to a shared partial tail must COW without exposing it.
+    mov rdi,r12
+    xor esi,esi
+    lea rdx,[rel delta]
+    lea rcx,[rel modified]
+    mov r8d,1
+    call sb_extend
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    mov esi,1
+    xor edx,edx
+    mov ecx,1
+    call sb_clone
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    mov esi,1
+    mov edx,2
+    xor ecx,ecx
+    call sb_admit
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    lea rsi,[rel work_row]
+    mov edx,1
+    mov ecx,1
+    mov r8d,1
+    call sb_plan
+    cmp eax,1
+    jne .fail
+    mov rdi,r12
+    lea rsi,[rel work_row]
+    lea rdx,[rel delta]
+    lea rcx,[rel values]
+    call sb_prepare_complete
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    call sb_free_blocks
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    mov esi,1
+    call sb_length
+    cmp eax,1
+    jne .fail
+    mov rdi,r12
+    lea rsi,[rel work_row]
+    call sb_abort_complete
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    call sb_free_blocks
+    cmp eax,1
+    jne .fail
+    ; Retry the same shared-tail reservation and publish the COW page.
+    mov rdi,r12
+    lea rsi,[rel work_row]
+    lea rdx,[rel delta]
+    lea rcx,[rel values]
+    call sb_prepare_complete
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    lea rsi,[rel work_row]
+    call sb_publish_complete
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    mov esi,1
+    call sb_length
+    cmp eax,2
+    jne .fail
+    mov rdi,r12
+    mov esi,0
+    xor edx,edx
+    call sb_token
+    cmp eax,99
+    jne .fail
+    mov rdi,r12
+    mov esi,1
+    xor edx,edx
+    call sb_token
+    cmp eax,99
+    jne .fail
+    mov rdi,r12
+    xor esi,esi
+    xor edx,edx
+    call sb_token
+    cmp eax,99
+    jne .fail
+    mov rdi,r12
+    mov esi,1
+    xor edx,edx
+    call sb_kv
+    mov rdx,[modified]
+    cmp [rax],rdx
+    jne .fail
+    mov rdi,r12
+    mov esi,1
+    mov edx,1
+    call sb_kv
+    mov rdx,[values]
+    cmp [rax],rdx
+    jne .fail
+    mov rdi,r12
+    xor esi,esi
+    call sb_release
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    mov esi,1
+    call sb_release
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    call sb_free_blocks
+    cmp eax,2
+    jne .fail
     mov rdi,r12
     call sb_destroy
     test eax,eax
