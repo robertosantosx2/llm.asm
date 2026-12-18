@@ -127,8 +127,8 @@ This is still a storage-owner API, not an inference integration. The transformer
 
 `orchestra_commit.asm` composes the scheduler's prepared token-history reservation with mem-layer's prepared all-layer KV transaction:
 
-- `orchestra_joint_publish(scheduler, work, kv_pool, kv_slot)` requires a copied one-token row, matching scheduler/KV slot numbers and identical committed positions. It prepares KV publication, publishes the scheduler reservation, then publishes KV.
-- `orchestra_joint_abort(scheduler, work, kv_pool, kv_slot)` attempts both aborts even if one cleanup reports an error. On cleanup failure, the caller must retain both owner handles for recovery.
+- `orchestra_joint_publish(scheduler, work, kv_pool, kv_slot, expected_kv_version)` requires a copied one-token row, matching scheduler/KV slot numbers, identical committed positions and the KV slot version captured immediately after `sb_kv_slot_begin`. It prepares KV publication, publishes the scheduler reservation, then publishes KV. A stale KV version retires only the scheduler reservation and never aborts a newer transaction that reused the numeric KV slot.
+- `orchestra_joint_abort(scheduler, work, kv_pool, kv_slot, expected_kv_version)` aborts KV only when the current KV slot version still matches the transaction captured after begin; it still retires the scheduler reservation when the KV lifetime is stale. It attempts both aborts even if one cleanup reports an error. On cleanup failure, the caller must retain both owner handles for recovery.
 - `ORCH_PARTIAL_COMMIT` reports an invariant violation if KV publication unexpectedly fails after scheduler publication. With the prepared-state fences and single-owner contract, this path is not expected.
 
 The coordinator is serial and single-owner: no callback, allocation, scheduler turn, concurrent reader or worker may observe either owner during its call. It is not a multi-thread atomic transaction. Slot IDs are directly aligned in this first slice; independent slot mapping and multi-slot interleaving remain deferred.
