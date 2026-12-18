@@ -12,6 +12,8 @@ alignb 8
 layout: resb kv_layout_size
 pool: resq 1
 sched_arena: resq 1
+kv_version: resq 1
+stale_version: resq 1
 work_row: resb work_size
 key0: resb 8
 val0: resb 8
@@ -95,6 +97,10 @@ _start:
     jnz .fail
     mov rdi,[rel pool]
     xor esi,esi
+    call sb_kv_slot_version
+    mov [rel kv_version],rax
+    mov rdi,[rel pool]
+    xor esi,esi
     xor edx,edx
     xor ecx,ecx
     lea r8,[rel key0]
@@ -115,6 +121,7 @@ _start:
     lea rsi,[rel work_row]
     mov rdx,[rel pool]
     xor ecx,ecx
+    mov r8,[rel kv_version]
     call orchestra_joint_publish
     test rax,rax
     jnz .fail
@@ -175,6 +182,10 @@ _start:
     call sb_kv_slot_begin
     test rax,rax
     jnz .fail
+    mov rdi,[rel pool]
+    xor esi,esi
+    call sb_kv_slot_version
+    mov [rel kv_version],rax
     ; Missing layer 1 makes coordinator prepare fail; it must abort both sides.
     mov rdi,[rel pool]
     xor esi,esi
@@ -189,6 +200,7 @@ _start:
     lea rsi,[rel work_row]
     mov rdx,[rel pool]
     xor ecx,ecx
+    mov r8,[rel kv_version]
     call orchestra_joint_publish
     cmp rax,SB_INVALID
     jne .fail
@@ -220,6 +232,10 @@ _start:
     jnz .fail
     mov rdi,[rel pool]
     xor esi,esi
+    call sb_kv_slot_version
+    mov [rel kv_version],rax
+    mov rdi,[rel pool]
+    xor esi,esi
     xor edx,edx
     xor ecx,ecx
     lea r8,[rel key0]
@@ -231,6 +247,7 @@ _start:
     lea rsi,[rel work_row]
     mov rdx,[rel pool]
     xor ecx,ecx
+    mov r8,[rel kv_version]
     call orchestra_joint_abort
     test rax,rax
     jnz .fail
@@ -246,6 +263,73 @@ _start:
     jnz .fail
     mov ebp,5
 
+    ; A reused KV slot generation must not be consumed by an old scheduler row.
+    mov rdi,[rel sched_arena]
+    lea rsi,[rel work_row]
+    lea rdx,[rel token1]
+    xor ecx,ecx
+    call sb_prepare_complete
+    test rax,rax
+    jnz .fail
+    mov rdi,[rel pool]
+    xor esi,esi
+    xor edx,edx
+    call sb_kv_slot_begin
+    test rax,rax
+    jnz .fail
+    mov rdi,[rel pool]
+    xor esi,esi
+    call sb_kv_slot_version
+    mov [rel stale_version],rax
+    mov rdi,[rel pool]
+    xor esi,esi
+    xor edx,edx
+    call sb_kv_slot_abort
+    test rax,rax
+    jnz .fail
+    mov rdi,[rel pool]
+    xor esi,esi
+    xor edx,edx
+    call sb_kv_slot_begin
+    test rax,rax
+    jnz .fail
+    mov rdi,[rel pool]
+    xor esi,esi
+    call sb_kv_slot_version
+    mov [rel kv_version],rax
+    mov rdi,[rel sched_arena]
+    lea rsi,[rel work_row]
+    mov rdx,[rel pool]
+    xor ecx,ecx
+    mov r8,[rel stale_version]
+    call orchestra_joint_publish
+    cmp rax,ORCH_INVALID
+    jne .fail
+    ; The stale coordinator must leave the newer KV transaction untouched.
+    mov rdi,[rel pool]
+    xor esi,esi
+    xor edx,edx
+    call sb_kv_slot_begin
+    cmp rax,SB_INVALID
+    jne .fail
+    mov rdi,[rel pool]
+    xor esi,esi
+    xor edx,edx
+    call sb_kv_slot_abort
+    test rax,rax
+    jnz .fail
+    mov rdi,[rel sched_arena]
+    xor esi,esi
+    call sb_length
+    test eax,eax
+    jnz .fail
+    mov rdi,[rel pool]
+    xor esi,esi
+    call sb_kv_slot_length
+    test eax,eax
+    jnz .fail
+    mov ebp,6
+
     ; Retry the same row with every layer staged and publish successfully.
     mov rdi,[rel sched_arena]
     lea rsi,[rel work_row]
@@ -260,6 +344,10 @@ _start:
     call sb_kv_slot_begin
     test rax,rax
     jnz .fail
+    mov rdi,[rel pool]
+    xor esi,esi
+    call sb_kv_slot_version
+    mov [rel kv_version],rax
     mov rdi,[rel pool]
     xor esi,esi
     xor edx,edx
@@ -282,6 +370,7 @@ _start:
     lea rsi,[rel work_row]
     mov rdx,[rel pool]
     xor ecx,ecx
+    mov r8,[rel kv_version]
     call orchestra_joint_publish
     test rax,rax
     jnz .fail
