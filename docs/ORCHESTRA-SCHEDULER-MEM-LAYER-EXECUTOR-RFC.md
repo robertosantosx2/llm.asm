@@ -1,9 +1,20 @@
 # Orchestra scheduler ↔ mem-layer paged-KV executor integration RFC
 
-**Status:** design proposal; no executor/work-row integration is implemented by this document.  
+**Status:** staged implementation; scheduler and mem-layer prepare/publish APIs plus the serial joint-commit coordinator are implemented. The transformer executor still does not consume scheduler work rows.  
 **Date:** 2026-12-17  
 **Depends on:** merged scheduler storage/transaction work (#18–#28), the single-slot `--paged-kv` path, and the pointer-free SGF-RS `SchedulerWork` mirror.  
 **Validation boundary:** GitHub source/design review only. MSI validation of the existing single-slot path is still pending. No multi-slot correctness, throughput, or hardware-readiness claim is made.
+
+
+## 0.1. Implementation checkpoint — 2026-12-18
+
+The following serial transaction primitives are now implemented in the fork:
+
+- `sb_prepare_complete` / `sb_publish_complete` / `sb_abort_complete`: one-token scheduler history reservation, invisible until publication, with page reservation/COW and stale-row fencing.
+- `sb_kv_slot_prepare_commit` / `sb_kv_slot_publish_commit`: all-layer KV validation and frozen publication; the original `sb_kv_slot_commit` remains a compatibility wrapper.
+- `orchestra_joint_publish` / `orchestra_joint_abort`: compose both prepared sides under the single-owner serial execution rule. The first slice requires scheduler slot ID = KV slot ID and one token per row.
+
+These APIs establish a tested coordinator boundary, not a concurrent multi-thread atomic transaction. No concurrent reader/worker may observe either owner during the coordinator call. The direct `run_tokens` loop is still not wired to `sb_plan`; the executor adapter, multi-slot interleaving, SGF producer and parallel workers remain future slices. MSI validation of the existing paged path remains pending.
 
 ## 1. Purpose
 
