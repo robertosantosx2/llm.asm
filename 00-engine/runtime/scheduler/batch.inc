@@ -327,7 +327,7 @@ sb_publish_complete:
     cmp dword [r11+rax*4],1
     jne .bad
     test r13d,15
-    jz .check_empty
+    jz .install
     cmp r10d,NO_PARENT
     je .bad
     cmp r10d,[rbx+arena.blocks]
@@ -335,10 +335,6 @@ sb_publish_complete:
     mov r11,[rbx+arena.refs]
     cmp dword [r11+r10*4],0
     je .bad
-    jmp .install
-.check_empty:
-    cmp r10d,NO_PARENT
-    jne .bad
 .install:
     mov rax,[rsp]
     mov edx,[rbp+seq.pending_page]
