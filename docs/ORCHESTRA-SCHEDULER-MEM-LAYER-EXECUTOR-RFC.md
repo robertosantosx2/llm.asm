@@ -1,12 +1,12 @@
 # Orchestra scheduler ↔ mem-layer paged-KV executor integration RFC
 
-**Status:** staged implementation; scheduler and mem-layer prepare/publish APIs plus the serial joint-commit coordinator are implemented. The transformer executor still does not consume scheduler work rows.  
+**Status:** staged implementation; scheduler and mem-layer prepare/publish APIs plus the serial joint-commit coordinator are implemented. The opt-in paged transformer path now consumes one scheduler work row per token and commits/aborts through the joint coordinator.  
 **Date:** 2026-12-18  
 **Depends on:** merged scheduler storage/transaction work (#18–#28), the single-slot `--paged-kv` path, and the pointer-free SGF-RS `SchedulerWork` mirror.  
 **Validation boundary:** GitHub CI has passed the scheduler/mem-layer native suites, joint coordinator regression, repository build/check-all, Qwen3 paged/contiguous parity and GRUB/QEMU boot. MSI validation of the existing single-slot path is still pending. No multi-slot correctness, throughput, or hardware-readiness claim is made.
 
 
-## 0.1. Implementation checkpoint — 2026-12-18
+\n## 0.2. Runtime integration checkpoint — 2026-12-18\n\n- `transformer_paged_init` creates the mem-layer pool and a one-slot scheduler arena; reset/free operate on both owners.\n- `run_tokens` admits turns only when scheduler history length and committed KV length both match the chat position. Chat turns call `sb_finish` to preserve history; one-shot paged runs reset both owners.\n- `transformer_forward` forwards the input token ID to the paged backend. The backend plans one work row, prepares scheduler token history, begins/stages KV and publishes/aborts through `orchestra_joint_publish` / `orchestra_joint_abort`, fenced by the KV slot version captured after begin.\n- CI run 50257564272 passed the scheduler/mem-layer native suites, paged backend regression, Qwen3-0.6B paged/contiguous prefill parity (`max_abs=0`, `max_rel=0`), paged decode, paged chat reset and GRUB/QEMU boot.\n- The end-to-end path is still serial, one slot, one token per row. A multi-turn chat continuation test, MSI hardware validation, multi-slot batching, SGF producer and parallel workers remain open.\n\n## 0.1. Implementation checkpoint — 2026-12-18
 
 The following serial transaction primitives are now implemented in the fork:
 
@@ -14,7 +14,7 @@ The following serial transaction primitives are now implemented in the fork:
 - `sb_kv_slot_prepare_commit` / `sb_kv_slot_publish_commit`: all-layer KV validation and frozen publication; the original `sb_kv_slot_commit` remains a compatibility wrapper.
 - `orchestra_joint_publish` / `orchestra_joint_abort`: compose both prepared sides under the single-owner serial execution rule. The caller passes the KV slot version captured immediately after begin; a stale version is rejected without touching a newer transaction. The first slice requires scheduler slot ID = KV slot ID and one token per row.
 
-These APIs establish a tested coordinator boundary, not a concurrent multi-thread atomic transaction. No concurrent reader/worker may observe either owner during the coordinator call. The direct `run_tokens` loop is still not wired to `sb_plan`; the executor adapter, multi-slot interleaving, SGF producer and parallel workers remain future slices. MSI validation of the existing paged path remains pending.
+These APIs establish a tested coordinator boundary, not a concurrent multi-thread atomic transaction. No concurrent reader/worker may observe either owner during the coordinator call. `run_tokens` now admits and finishes scheduler turns; the paged backend plans one-token work rows and uses the joint coordinator. Multi-slot interleaving, a multi-turn end-to-end conversation regression, the SGF producer and parallel workers remain future slices. MSI hardware validation of the integrated single-slot paged path remains pending.
 
 ## 1. Purpose
 
