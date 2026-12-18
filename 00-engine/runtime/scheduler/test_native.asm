@@ -11,6 +11,10 @@ modified: dq 0xfedcba0987654321
 ok: db "PASS native page allocation, pinning, COW, rollback and exhaustion",10
 ok_len equ $-ok
 
+section .bss
+alignb 8
+work_row: resb work_size
+
 section .text
 _start:
     mov edi,2
@@ -120,6 +124,127 @@ _start:
     mov rdi,r12
     mov esi,1
     call sb_release
+    mov rdi,r12
+    call sb_free_blocks
+    cmp eax,2
+    jne .fail
+    ; Prepared completion remains invisible until publish and can be aborted.
+    mov rdi,r12
+    mov esi,2
+    mov edx,2
+    xor ecx,ecx
+    call sb_admit
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    lea rsi,[rel work_row]
+    mov edx,1
+    mov ecx,1
+    mov r8d,1
+    call sb_plan
+    cmp eax,1
+    jne .fail
+    mov rdi,r12
+    lea rsi,[rel work_row]
+    lea rdx,[rel delta]
+    xor ecx,ecx
+    call sb_prepare_complete
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    mov esi,2
+    call sb_length
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    mov esi,2
+    xor edx,edx
+    call sb_token
+    cmp rax,SB_INVALID
+    jne .fail
+    mov rdi,r12
+    lea rsi,[rel work_row]
+    call sb_abort_complete
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    call sb_free_blocks
+    cmp eax,2
+    jne .fail
+    ; Retry the same current reservation and publish exactly once.
+    mov rdi,r12
+    lea rsi,[rel work_row]
+    lea rdx,[rel delta]
+    xor ecx,ecx
+    call sb_prepare_complete
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    lea rsi,[rel work_row]
+    lea rdx,[rel delta]
+    xor ecx,ecx
+    call sb_complete
+    cmp rax,SB_INVALID
+    jne .fail
+    mov rdi,r12
+    lea rsi,[rel work_row]
+    call sb_publish_complete
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    mov esi,2
+    call sb_length
+    cmp eax,1
+    jne .fail
+    mov rdi,r12
+    mov esi,2
+    xor edx,edx
+    call sb_token
+    cmp eax,99
+    jne .fail
+    ; A release cancels pending work; reuse cannot accept the stale row.
+    mov rdi,r12
+    lea rsi,[rel work_row]
+    mov edx,1
+    mov ecx,1
+    mov r8d,1
+    call sb_plan
+    cmp eax,1
+    jne .fail
+    mov rdi,r12
+    lea rsi,[rel work_row]
+    lea rdx,[rel delta]
+    xor ecx,ecx
+    call sb_prepare_complete
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    mov esi,2
+    call sb_release
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    mov esi,2
+    mov edx,1
+    xor ecx,ecx
+    call sb_admit
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    lea rsi,[rel work_row]
+    call sb_publish_complete
+    cmp rax,SB_INVALID
+    jne .fail
+    mov rdi,r12
+    mov esi,2
+    call sb_length
+    test eax,eax
+    jnz .fail
+    mov rdi,r12
+    mov esi,2
+    call sb_release
+    test eax,eax
+    jnz .fail
     mov rdi,r12
     call sb_free_blocks
     cmp eax,2
