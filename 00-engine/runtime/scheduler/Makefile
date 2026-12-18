@@ -2,8 +2,8 @@ NASM ?= nasm
 LD ?= ld
 BUILD := build
 ASMFLAGS := -Werror -f elf64 -I./
-.PHONY: all test test-kv-layout test-kv-span test-kv-pool test-kv-slots test-kv-tx
-all: $(BUILD)/test-native $(BUILD)/test-kv-layout $(BUILD)/test-kv-span $(BUILD)/test-kv-pool $(BUILD)/test-kv-slots $(BUILD)/test-kv-tx $(BUILD)/libscheduler.so
+.PHONY: all test test-kv-layout test-kv-span test-kv-pool test-kv-slots test-kv-tx test-orchestra
+all: $(BUILD)/test-native $(BUILD)/test-kv-layout $(BUILD)/test-kv-span $(BUILD)/test-kv-pool $(BUILD)/test-kv-slots $(BUILD)/test-kv-tx $(BUILD)/test-orchestra $(BUILD)/libscheduler.so
 
 $(BUILD):
 	mkdir -p $@
@@ -73,6 +73,18 @@ $(BUILD)/native.o: test_native.asm scheduler_abi.inc | $(BUILD)
 $(BUILD)/test-native: $(BUILD)/native.o $(BUILD)/scheduler.o
 	$(LD) -static -nostdlib -z noexecstack -o $@ $^
 
+$(BUILD)/orchestra_commit.o: orchestra_commit.asm orchestra_commit_abi.inc scheduler_abi.inc kv_tx_abi.inc | $(BUILD)
+	$(NASM) $(ASMFLAGS) -o $@ $<
+
+$(BUILD)/test_orchestra_commit.o: test_orchestra_commit.asm orchestra_commit_abi.inc | $(BUILD)
+	$(NASM) $(ASMFLAGS) -o $@ $<
+
+$(BUILD)/test-orchestra: $(BUILD)/scheduler.o $(BUILD)/kv_layout.o $(BUILD)/kv_span.o $(BUILD)/kv_pool.o $(BUILD)/kv_slots.o $(BUILD)/kv_tx.o $(BUILD)/orchestra_commit.o $(BUILD)/test_orchestra_commit.o
+	$(LD) -static -nostdlib -z noexecstack -o $@ $^
+
+test-orchestra: $(BUILD)/test-orchestra
+	$(BUILD)/test-orchestra
+
 $(BUILD)/libscheduler.so: $(BUILD)/scheduler.o
 	$(LD) -shared -Bsymbolic-functions -z defs -z noexecstack -o $@ $<
 
@@ -83,5 +95,6 @@ test: all
 	$(BUILD)/test-kv-pool
 	$(BUILD)/test-kv-slots
 	$(BUILD)/test-kv-tx
+	$(BUILD)/test-orchestra
 	python3 test_reference.py $(BUILD)/libscheduler.so
 	python3 -c "import subprocess; files=['$(BUILD)/test-native','$(BUILD)/test-kv-pool','$(BUILD)/test-kv-slots','$(BUILD)/test-kv-tx','$(BUILD)/libscheduler.so']; assert all(any('GNU_STACK' in line and ' RW ' in line for line in subprocess.check_output(['readelf','-lW', f],text=True).splitlines()) for f in files)"
