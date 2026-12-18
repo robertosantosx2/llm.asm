@@ -26,7 +26,9 @@ Tree = record("Tree", [("nodes", C.POINTER(Node)), ("count", U), ("next", U)])
 Sample = record("Sample", [(k, UP) for k in ("p", "q", "random")] +
                 [(k, U) for k in ("nrandom", "vocab", "count", "pad")])
 Verdict = record("Verdict", [(k, U) for k in ("accepted", "next", "draws")])
-Row = record("Row", [(k, U) for k in ("length", "active", "prompt", "end")] + [("version", Q)])
+Row = record("Row", [(k, U) for k in ("length", "active", "prompt", "end")] +
+            [("version", Q)] + [(k, U) for k in ("pending_active", "pending_flags", "pending_pos", "pending_page")] +
+            [("pending_version", Q)])
 Edge = record("Edge", [(k, U) for k in ("parent", "child", "next", "depth", "phys", "used")] +
               [("touched", Q)])
 Arena = record("Arena", [("bytes", Q)] +
