@@ -1,9 +1,9 @@
 # Orchestra scheduler ↔ mem-layer paged-KV executor integration RFC
 
 **Status:** staged implementation; scheduler and mem-layer prepare/publish APIs plus the serial joint-commit coordinator are implemented. The transformer executor still does not consume scheduler work rows.  
-**Date:** 2026-12-17  
+**Date:** 2026-12-18  
 **Depends on:** merged scheduler storage/transaction work (#18–#28), the single-slot `--paged-kv` path, and the pointer-free SGF-RS `SchedulerWork` mirror.  
-**Validation boundary:** GitHub source/design review only. MSI validation of the existing single-slot path is still pending. No multi-slot correctness, throughput, or hardware-readiness claim is made.
+**Validation boundary:** GitHub CI has passed the scheduler/mem-layer native suites, joint coordinator regression, repository build/check-all, Qwen3 paged/contiguous parity and GRUB/QEMU boot. MSI validation of the existing single-slot path is still pending. No multi-slot correctness, throughput, or hardware-readiness claim is made.
 
 
 ## 0.1. Implementation checkpoint — 2026-12-18
@@ -230,7 +230,7 @@ The existing CI exact-parity result covers the tested Qwen3-0.6B 20-token prefil
 
 ## 10. Explicit non-goals
 
-- No immediate code changes to `run_tokens`, scheduler ABI, KV pool, or SGF producer.
+- Scheduler ABI, mem-layer transaction APIs and the serial joint coordinator are now implemented. The remaining integration work is to wire `run_tokens` to scheduler work rows and the coordinator, then connect the SGF producer.
 - No change to the legacy opaque `sb_plan`/`sb_complete` record semantics without a separately reviewed ABI revision.
 - No multi-token row atomicity until row-level staging/rollback is designed and tested.
 - No parallel workers, continuous batching, GPU work, or throughput claim.
