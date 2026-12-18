@@ -226,6 +226,9 @@ take:
 sb_extend:
     cmp esi,[rdi+arena.slots]
     jae invalid
+    ABI_CALL row_addr
+    cmp dword [rax+seq.pending_active],0
+    jne invalid
     test r8d,r8d
     jz .empty
     test rdx,rdx
@@ -370,6 +373,8 @@ sb_truncate:
     cmp esi,[rdi+arena.slots]
     jae invalid
     ABI_CALL row_addr
+    cmp dword [rax+seq.pending_active],0
+    jne invalid
     cmp edx,[rax+seq.len]
     ja invalid
     je .ok
