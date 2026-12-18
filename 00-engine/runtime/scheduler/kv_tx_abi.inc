@@ -17,6 +17,7 @@
 %define PKVT_DECL extern
 %endif
 PKVT_DECL sb_kv_slot_begin, sb_kv_slot_stage_layer
-PKVT_DECL sb_kv_slot_tx_span, sb_kv_slot_commit, sb_kv_slot_abort
+PKVT_DECL sb_kv_slot_tx_span, sb_kv_slot_prepare_commit, sb_kv_slot_publish_commit
+PKVT_DECL sb_kv_slot_commit, sb_kv_slot_abort
 %undef PKVT_DECL
 %endif
