@@ -56,25 +56,23 @@ orchestra_joint_publish:
     xor eax,eax
     jmp .out
 .abort_both:
-    mov r15,rax
-    mov rdi,r12
-    mov esi,r13d
-    mov edx,r14d
-    call sb_kv_slot_abort
-    mov rdi,rbx
-    mov rsi,rbp
-    call sb_abort_complete
-    mov rax,r15
-    jmp .out
 .abort_prepared:
     mov r15,rax
     mov rdi,r12
     mov esi,r13d
     mov edx,r14d
     call sb_kv_slot_abort
+    test rax,rax
+    jz .abort_scheduler
+    mov r15,ORCH_ABORT_FAILED
+.abort_scheduler:
     mov rdi,rbx
     mov rsi,rbp
     call sb_abort_complete
+    test rax,rax
+    jz .return_abort
+    mov r15,ORCH_ABORT_FAILED
+.return_abort:
     mov rax,r15
     jmp .out
 .partial:
