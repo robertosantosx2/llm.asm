@@ -20,6 +20,7 @@ orchestra_joint_publish:
     push r13
     push r14
     push r15
+    sub rsp,8
     mov rbx,rdi
     mov rbp,rsi
     mov r12,rdx
@@ -81,6 +82,7 @@ orchestra_joint_publish:
 .invalid_saved:
     mov rax,ORCH_INVALID
 .out:
+    add rsp,8
     pop r15
     pop r14
     pop r13
