@@ -36,6 +36,8 @@ extern transformer_forward
 extern transformer_request_paged_kv
 extern transformer_paged_init
 extern transformer_paged_reset
+extern transformer_paged_admit
+extern transformer_paged_finish
 
 section .text
 
@@ -597,6 +599,15 @@ run_tokens:
     jbe     .prompt_len_ok
     mov     r12, rax
 .prompt_len_ok:
+    ; Admit this turn against the existing scheduler/KV committed prefix.
+    mov     rdi, [rel g_chat_pos]
+    add     rdi, r12
+    mov     rsi, [rbp + CTX_MAX_SEQ]
+    sub     rsi, rdi
+    mov     rdx, [rel g_chat_pos]
+    call    transformer_paged_admit
+    test    rax, rax
+    js      .paged_admit_error
 
     ; Print PROMPT_TOKENS if requested
     cmp     dword [rel opt_print_toks], 0
@@ -878,7 +889,26 @@ run_tokens:
     mov     edi, 2
     lea     rsi, [rel msg_kv_backend_error]
     call    write_cstr
+.paged_admit_error:
+    mov     qword [rel g_chat_pos], 0
+    call    transformer_paged_reset
+    mov     edi, 2
+    lea     rsi, [rel msg_kv_backend_error]
+    call    write_cstr
+    jmp     .rt_done
+
 .rt_done:
+    ; Chat mode preserves committed history between turns; one-shot mode
+    ; resets both owners after the response so the next invocation starts clean.
+    cmp     dword [rel opt_paged_kv], 0
+    je      .rt_done_unpaged
+    cmp     dword [rel opt_chat], 0
+    jne     .paged_finish
+    call    transformer_paged_reset
+    jmp     .rt_done_unpaged
+.paged_finish:
+    call    transformer_paged_finish
+.rt_done_unpaged:
     add     rsp, 8
     pop     r15
     pop     r14

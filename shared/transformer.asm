@@ -14,7 +14,7 @@ default rel
 
 %include "constants.inc"
 %ifndef BARE_METAL
-%include "kv_tx_abi.inc"
+%include "orchestra_commit_abi.inc"
 %endif
 
 %ifndef FAST_Q8
@@ -60,7 +60,11 @@ global transformer_request_paged_kv
 global transformer_paged_init
 global transformer_paged_reset
 global transformer_paged_free
+global transformer_paged_admit
+global transformer_paged_finish
 extern kv_backend_paged_ops
+extern kv_paged_bind_scheduler
+extern kv_paged_unbind_scheduler
 %endif
 %if FAST_Q8
 global gqa_attn_range
@@ -127,6 +131,24 @@ transformer_paged_init:
     test    rax, rax
     js      .destroy_pool
 
+    ; Create a scheduler arena with one page per logical KV page. The opaque
+    ; scheduler KV stride is one byte; structured K/V remains mem-layer-owned.
+    mov     edi, r12d
+    add     edi, 15
+    shr     edi, 4
+    mov     esi, 1
+    mov     edx, r12d
+    mov     ecx, 1
+    xor     r8d, r8d
+    call    sb_create
+    test    rax, rax
+    jz      .release_slot
+    mov     r14, rax
+    mov     rdi, r14
+    call    kv_paged_bind_scheduler
+    test    rax, rax
+    js      .destroy_scheduler
+
     lea     rdi, [rel g_ctx]
     lea     rsi, [rel kv_backend_paged_ops]
     mov     rdx, r13
@@ -134,12 +156,18 @@ transformer_paged_init:
     xor     r8d, r8d
     call    transformer_set_kv_backend
     test    rax, rax
-    js      .release_slot
+    js      .unbind_scheduler
 
     mov     [rel g_kv_paged_pool], r13
+    mov     [rel g_orchestra_scheduler], r14
     xor     eax, eax
     jmp     .return
 
+.unbind_scheduler:
+    call    kv_paged_unbind_scheduler
+.destroy_scheduler:
+    mov     rdi, r14
+    call    sb_destroy
 .release_slot:
     mov     rdi, r13
     xor     esi, esi
@@ -166,13 +194,78 @@ transformer_paged_init:
     mov     rax, SB_INVALID
     ret
 
-; Clear the single request slot and refresh the version fence in g_ctx.
+; Admit one request/turn after checking that scheduler token history and the
+; mem-layer committed KV prefix agree with the caller's current chat position.
+; rdi=absolute prompt length, rsi=decode budget, rdx=current committed position.
+transformer_paged_admit:
+    mov     rax, [rel g_orchestra_scheduler]
+    test    rax, rax
+    jz      .admit_ok
+    push    rbx
+    push    rbp
+    push    r12
+    push    r13
+    sub     rsp, 8
+    mov     rbx, rdi
+    mov     rbp, rsi
+    mov     r12, rdx
+    mov     rdi, rax
+    xor     esi, esi
+    call    sb_length
+    cmp     rax, r12
+    jne     .admit_invalid
+    mov     rdi, [rel g_kv_paged_pool]
+    xor     esi, esi
+    call    sb_kv_slot_length
+    cmp     rax, r12
+    jne     .admit_invalid
+    mov     rdi, [rel g_orchestra_scheduler]
+    xor     esi, esi
+    mov     rdx, rbx
+    mov     rcx, rbp
+    call    sb_admit
+    jmp     .admit_return
+.admit_invalid:
+    mov     rax, SB_INVALID
+.admit_return:
+    add     rsp, 8
+    pop     r13
+    pop     r12
+    pop     rbp
+    pop     rbx
+    ret
+.admit_ok:
+    xor     eax, eax
+    ret
+
+; Finish a turn early without truncating committed token history or KV pages.
+transformer_paged_finish:
+    mov     rdi, [rel g_orchestra_scheduler]
+    test    rdi, rdi
+    jz      .finish_ok
+    xor     esi, esi
+    jmp     sb_finish
+.finish_ok:
+    xor     eax, eax
+    ret
+
+; Clear both scheduler token history and mem-layer KV, then refresh the fence.
 transformer_paged_reset:
     mov     rdi, [rel g_kv_paged_pool]
     test    rdi, rdi
     jz      .ok
     push    rbx
+    push    rbp
+    sub     rsp, 8
     mov     rbx, rdi
+    mov     rbp, [rel g_orchestra_scheduler]
+    test    rbp, rbp
+    jz      .truncate_kv
+    mov     rdi, rbp
+    xor     esi, esi
+    call    sb_release
+.truncate_kv:
+    mov     rdi, rbx
     xor     esi, esi
     xor     edx, edx
     call    sb_kv_slot_truncate
@@ -184,6 +277,8 @@ transformer_paged_reset:
     mov     [rel g_ctx + CTX_KV_VERSION], rax
     xor     eax, eax
 .done:
+    add     rsp, 8
+    pop     rbp
     pop     rbx
     ret
 .ok:
@@ -196,7 +291,21 @@ transformer_paged_free:
     test    rdi, rdi
     jz      .done
     push    rbx
+    push    rbp
+    sub     rsp, 8
     mov     rbx, rdi
+    mov     rbp, [rel g_orchestra_scheduler]
+    call    kv_paged_unbind_scheduler
+    test    rbp, rbp
+    jz      .release_kv
+    mov     rdi, rbp
+    xor     esi, esi
+    call    sb_release
+    mov     rdi, rbp
+    call    sb_destroy
+    mov     qword [rel g_orchestra_scheduler], 0
+.release_kv:
+    mov     rdi, rbx
     xor     esi, esi
     call    sb_kv_slot_release
     mov     rdi, rbx
@@ -208,6 +317,8 @@ transformer_paged_free:
     mov     qword [rdi + CTX_KV_USER], 0
     mov     qword [rdi + CTX_KV_SLOT], -1
     mov     qword [rdi + CTX_KV_VERSION], 0
+    add     rsp, 8
+    pop     rbp
     pop     rbx
 .done:
     ret
@@ -566,8 +677,10 @@ transformer_forward:
     ;   [rsp + 112]= att_scale (float32)
     ;   [rsp + 116]= gqa_ratio (uint32)
     ;   [rsp + 120]= layer_kv_base_bytes (l * max_seq * kv_dim * 4)
+    ;   [rsp + 128]= token_id (forwarded to paged backend begin)
 
-    mov     [rsp + 0], rsi              ; pos
+    mov     [rsp + 0], rsi
+    mov     [rsp + 128], edi              ; pos
     mov     [rsp + 8], rdx              ; compute_logits
     lea     rbx, [rel g_ctx]
 
@@ -610,6 +723,7 @@ transformer_forward:
     mov     rdi, rbx
     mov     rsi, [rbx + CTX_KV_USER]
     mov     rdx, [rsp + 0]              ; position
+    mov     ecx, [rsp + 128]            ; token ID for scheduler work-row prepare
     call    [rax + KV_OP_BEGIN]
     test    rax, rax
     js      .kv_backend_begin_error
@@ -1298,5 +1412,6 @@ g_ctx: resb CTX_SIZE
 alignb 64
 g_kv_paged_layout: resb kv_layout_size
 g_kv_paged_pool: resq 1
+g_orchestra_scheduler: resq 1
 g_kv_paged_requested: resq 1
 %endif

@@ -63,6 +63,8 @@ P1_SHARED_OBJS := \
 	$(BUILD)/kv_pool.o \
 	$(BUILD)/kv_slots.o \
 	$(BUILD)/kv_tx.o \
+	$(BUILD)/scheduler.o \
+	$(BUILD)/orchestra_commit.o \
 	$(BUILD)/kv_paged_backend.o
 
 P1_OBJS := $(P1_SHARED_OBJS) $(BUILD)/main.o
@@ -126,13 +128,19 @@ $(FAST_Q8_STAMP): | $(BUILD)
 $(BUILD)/%.o: $(SHARED_DIR)/%.asm $(SHARED_DIR)/constants.inc $(FAST_Q8_STAMP) | $(BUILD)
 	$(NASM) $(AFLAGS) $< -o $@
 
-$(BUILD)/transformer.o: $(SCHED_DIR)/kv_tx_abi.inc
+$(BUILD)/transformer.o: $(SCHED_DIR)/orchestra_commit_abi.inc $(SCHED_DIR)/scheduler_abi.inc $(SCHED_DIR)/kv_tx_abi.inc
 
 $(BUILD)/main.o: $(P1_DIR)/main.asm $(SHARED_DIR)/constants.inc | $(BUILD)
 	$(NASM) $(AFLAGS) $< -o $@
 
 $(BUILD)/test_math.o: $(P1_DIR)/test_math.asm $(SHARED_DIR)/constants.inc $(FAST_Q8_STAMP) | $(BUILD)
 	$(NASM) $(AFLAGS) $< -o $@
+
+$(BUILD)/scheduler.o: $(SCHED_DIR)/scheduler.asm $(SCHED_DIR)/scheduler_abi.inc | $(BUILD)
+	$(NASM) $(SCHED_AFLAGS) $< -o $@
+
+$(BUILD)/orchestra_commit.o: $(SCHED_DIR)/orchestra_commit.asm $(SCHED_DIR)/orchestra_commit_abi.inc $(SCHED_DIR)/scheduler_abi.inc $(SCHED_DIR)/kv_tx_abi.inc | $(BUILD)
+	$(NASM) $(SCHED_AFLAGS) $< -o $@
 
 $(BUILD)/kv_layout.o: $(SCHED_DIR)/kv_layout.asm $(SCHED_DIR)/scheduler_abi.inc | $(BUILD)
 	$(NASM) $(SCHED_AFLAGS) $< -o $@
@@ -149,16 +157,16 @@ $(BUILD)/kv_slots.o: $(SCHED_DIR)/kv_slots.asm $(SCHED_DIR)/kv_slots_abi.inc | $
 $(BUILD)/kv_tx.o: $(SCHED_DIR)/kv_tx.asm $(SCHED_DIR)/kv_tx_abi.inc | $(BUILD)
 	$(NASM) $(SCHED_AFLAGS) $< -o $@
 
-$(BUILD)/kv_paged_backend.o: $(SHARED_DIR)/kv_paged_backend.asm $(SHARED_DIR)/constants.inc $(SCHED_DIR)/kv_tx_abi.inc | $(BUILD)
+$(BUILD)/kv_paged_backend.o: $(SHARED_DIR)/kv_paged_backend.asm $(SHARED_DIR)/constants.inc $(SCHED_DIR)/orchestra_commit_abi.inc $(SCHED_DIR)/scheduler_abi.inc $(SCHED_DIR)/kv_tx_abi.inc | $(BUILD)
 	$(NASM) $(SCHED_AFLAGS) $< -o $@
 
-$(BUILD)/test_kv_paged_backend.o: $(P1_DIR)/test_kv_paged_backend.asm $(SHARED_DIR)/constants.inc $(SCHED_DIR)/kv_tx_abi.inc | $(BUILD)
+$(BUILD)/test_kv_paged_backend.o: $(P1_DIR)/test_kv_paged_backend.asm $(SHARED_DIR)/constants.inc $(SCHED_DIR)/orchestra_commit_abi.inc $(SCHED_DIR)/scheduler_abi.inc $(SCHED_DIR)/kv_tx_abi.inc | $(BUILD)
 	$(NASM) $(SCHED_AFLAGS) $< -o $@
 
 $(BUILD)/matmul-test.o: $(SHARED_DIR)/matmul.asm $(SHARED_DIR)/constants.inc | $(BUILD)
 	$(NASM) -f elf64 -DFAST_Q8=0 -I$(SHARED_DIR)/ $< -o $@
 
-$(TEST_KV_PAGED): $(BUILD)/math.o $(BUILD)/matmul-test.o $(BUILD)/kv_layout.o $(BUILD)/kv_span.o $(BUILD)/kv_pool.o $(BUILD)/kv_slots.o $(BUILD)/kv_tx.o $(BUILD)/kv_paged_backend.o $(BUILD)/test_kv_paged_backend.o
+$(TEST_KV_PAGED): $(BUILD)/math.o $(BUILD)/matmul-test.o $(BUILD)/kv_layout.o $(BUILD)/kv_span.o $(BUILD)/kv_pool.o $(BUILD)/kv_slots.o $(BUILD)/kv_tx.o $(BUILD)/scheduler.o $(BUILD)/orchestra_commit.o $(BUILD)/kv_paged_backend.o $(BUILD)/test_kv_paged_backend.o
 	$(LD) $(LDFLAGS) $^ -o $@
 
 test-kv-paged: $(TEST_KV_PAGED)

@@ -1,9 +1,11 @@
 bits 64
 default rel
 %include "constants.inc"
-%include "kv_tx_abi.inc"
+%include "orchestra_commit_abi.inc"
 
 global kv_backend_paged_ops
+global kv_paged_bind_scheduler
+global kv_paged_unbind_scheduler
 
 extern dot_f32_avx2
 extern softmax_avx2
@@ -23,9 +25,12 @@ kv_paged_begin:
     push r12
     push r13
     push r14
+    push r15
+    sub rsp,8
     mov rbx,rdi
     mov r12,rsi
     mov r13d,edx
+    mov r15d,ecx
     mov r14d,[rbx+CTX_KV_SLOT]
     cmp r14d,NO_PARENT
     je .invalid_saved
@@ -49,21 +54,57 @@ kv_paged_begin:
     call sb_kv_slot_version
     cmp rax,[rbx+CTX_KV_VERSION]
     jne .invalid_saved
+    ; Plan and prepare the matching one-token Orchestra work row first.
+    mov rdi,[rel g_orchestra_scheduler]
+    test rdi,rdi
+    jz .invalid_saved
+    lea rsi,[rel g_orchestra_work_row]
+    mov edx,1
+    mov ecx,1
+    mov r8d,1
+    call sb_plan
+    cmp eax,1
+    jne .invalid_saved
+    cmp dword [rel g_orchestra_work_row+work.slot],r14d
+    jne .invalid_saved
+    cmp dword [rel g_orchestra_work_row+work.pos],r13d
+    jne .invalid_saved
+    cmp dword [rel g_orchestra_work_row+work.count],1
+    jne .invalid_saved
+    mov [rel g_orchestra_token],r15d
+    mov rdi,[rel g_orchestra_scheduler]
+    lea rsi,[rel g_orchestra_work_row]
+    lea rdx,[rel g_orchestra_token]
+    xor ecx,ecx
+    call sb_prepare_complete
+    test rax,rax
+    js .return
+
+    ; Only after scheduler reservation succeeds do we begin the KV transaction.
     mov rdi,r12
     mov esi,r14d
     mov edx,r13d
     call sb_kv_slot_begin
     test rax,rax
-    js .return
+    js .abort_scheduler
     mov rdi,r12
     mov esi,r14d
     call sb_kv_slot_version
     mov [rbx+CTX_KV_VERSION],rax
     xor eax,eax
     jmp .return
+.abort_scheduler:
+    mov r15,rax
+    mov rdi,[rel g_orchestra_scheduler]
+    lea rsi,[rel g_orchestra_work_row]
+    call sb_abort_complete
+    mov rax,r15
+    jmp .return
 .invalid_saved:
     mov rax,SB_INVALID
 .return:
+    add rsp,8
+    pop r15
     pop r14
     pop r13
     pop r12
@@ -440,15 +481,16 @@ kv_paged_commit:
     mov ebp,[rbx+CTX_KV_SLOT]
     cmp ebp,NO_PARENT
     je .invalid_saved
-    mov rdi,r12
-    mov esi,ebp
-    call sb_kv_slot_version
-    cmp rax,[rbx+CTX_KV_VERSION]
+    cmp r13d,[rel g_orchestra_work_row+work.pos]
     jne .invalid_saved
-    mov rdi,r12
-    mov esi,ebp
-    mov edx,r13d
-    call sb_kv_slot_commit
+    mov rdi,[rel g_orchestra_scheduler]
+    test rdi,rdi
+    jz .invalid_saved
+    lea rsi,[rel g_orchestra_work_row]
+    mov rdx,r12
+    mov ecx,ebp
+    mov r8,[rbx+CTX_KV_VERSION]
+    call orchestra_joint_publish
     test rax,rax
     js .return
     mov rdi,r12
@@ -486,15 +528,16 @@ kv_paged_abort:
     mov ebp,[rbx+CTX_KV_SLOT]
     cmp ebp,NO_PARENT
     je .invalid_saved
-    mov rdi,r12
-    mov esi,ebp
-    call sb_kv_slot_version
-    cmp rax,[rbx+CTX_KV_VERSION]
+    cmp r13d,[rel g_orchestra_work_row+work.pos]
     jne .invalid_saved
-    mov rdi,r12
-    mov esi,ebp
-    mov edx,r13d
-    call sb_kv_slot_abort
+    mov rdi,[rel g_orchestra_scheduler]
+    test rdi,rdi
+    jz .invalid_saved
+    lea rsi,[rel g_orchestra_work_row]
+    mov rdx,r12
+    mov ecx,ebp
+    mov r8,[rbx+CTX_KV_VERSION]
+    call orchestra_joint_abort
     test rax,rax
     js .return
     mov rdi,r12
@@ -514,6 +557,29 @@ kv_paged_abort:
     ret
 .invalid:
     mov rax,SB_INVALID
+    ret
+
+section .bss
+alignb 8
+g_orchestra_scheduler: resq 1
+g_orchestra_work_row: resb work_size
+g_orchestra_token: resd 1
+
+section .text
+; Bind the scheduler arena used for one-token paged executor work rows.
+kv_paged_bind_scheduler:
+    test rdi,rdi
+    jz .bind_invalid
+    mov [rel g_orchestra_scheduler],rdi
+    xor eax,eax
+    ret
+.bind_invalid:
+    mov rax,SB_INVALID
+    ret
+
+kv_paged_unbind_scheduler:
+    mov qword [rel g_orchestra_scheduler],0
+    xor eax,eax
     ret
 
 section .rodata
