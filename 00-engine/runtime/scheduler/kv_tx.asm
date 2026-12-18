@@ -464,8 +464,12 @@ sb_kv_slot_abort:
     mov r12d,esi
     mov r13d,edx
     mov r10,[rbx+kv_pool.slot_tx_active]
-    cmp dword [r10+r12*4],1
+    mov eax,[r10+r12*4]
+    cmp eax,1
+    je .abort_active
+    cmp eax,2
     jne .invalid_saved
+.abort_active:
     mov r10,[rbx+kv_pool.slot_tx_pos]
     cmp [r10+r12*4],r13d
     jne .invalid_saved
