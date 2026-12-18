@@ -31,6 +31,12 @@ orchestra_joint_publish:
     cmp dword [rbp+work.count],1
     jne .invalid_saved
     mov r14d,[rbp+work.pos]
+    mov [rsp],r8
+    mov rdi,r12
+    mov esi,r13d
+    call sb_kv_slot_version
+    cmp rax,[rsp]
+    jne .stale_kv
     mov rdi,r12
     mov esi,r13d
     call sb_kv_slot_length
@@ -76,6 +82,18 @@ orchestra_joint_publish:
 .return_abort:
     mov rax,r15
     jmp .out
+.stale_kv:
+    ; Do not abort a newer KV transaction that reused this numeric slot.
+    mov rdi,rbx
+    mov rsi,rbp
+    call sb_abort_complete
+    test rax,rax
+    jz .stale_rejected
+    mov rax,ORCH_ABORT_FAILED
+    jmp .out
+.stale_rejected:
+    mov rax,ORCH_INVALID
+    jmp .out
 .partial:
     mov rax,ORCH_PARTIAL_COMMIT
     jmp .out
@@ -107,6 +125,9 @@ orchestra_joint_abort:
     push r12
     push r13
     push r14
+    push r15
+    sub rsp,8
+    mov r15,r8
     mov rbx,rdi
     mov rbp,rsi
     mov r12,rdx
@@ -115,6 +136,11 @@ orchestra_joint_abort:
     cmp eax,r13d
     jne .invalid_saved
     mov r14d,[rbp+work.pos]
+    mov rdi,r12
+    mov esi,r13d
+    call sb_kv_slot_version
+    cmp rax,r15
+    jne .stale_abort
     mov rdi,r12
     mov esi,r13d
     mov edx,r14d
@@ -135,9 +161,23 @@ orchestra_joint_abort:
 .second_error:
     mov rax,ORCH_ABORT_FAILED
     jmp .out
+.stale_abort:
+    ; Retire only the scheduler reservation; never abort a different KV lifetime.
+    mov rdi,rbx
+    mov rsi,rbp
+    call sb_abort_complete
+    test rax,rax
+    jz .stale_abort_rejected
+    mov rax,ORCH_ABORT_FAILED
+    jmp .out
+.stale_abort_rejected:
+    mov rax,ORCH_INVALID
+    jmp .out
 .invalid_saved:
     mov rax,ORCH_INVALID
 .out:
+    add rsp,8
+    pop r15
     pop r14
     pop r13
     pop r12
