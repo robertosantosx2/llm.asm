@@ -21,10 +21,7 @@ The scheduler row version and mem-layer slot version are separate counters. The 
 - The executor owns activations, logits and sampling.
 - A coordinator owns the short-lived cross-subsystem transaction record.
 
-At admission, create an explicit binding:
-`(scheduler_arena, scheduler_slot, scheduler_generation) ↔ (kv_pool, kv_slot, kv_lifetime_generation)`.
-
-The binding is invalidated on either side's release/reuse. A numeric slot ID alone is never sufficient identity. Scheduler generation/version and KV slot generation/version remain distinct fields.
+For the implemented single-slot slice, the binding is direct: scheduler slot 0 maps to mem-layer KV slot 0. Each planned row carries the scheduler version; after `sb_kv_slot_begin`, the executor captures `sb_kv_slot_version` and passes it to the coordinator. The coordinator checks both independent fences and rejects a stale KV generation without aborting a newer transaction that reused the numeric slot. A multi-slot implementation must add an explicit persistent scheduler-slot/KV-slot binding table and generation pair; slot number alone will not be sufficient.
 
 ## 3. Work-row admission and stale-work rejection
 
@@ -125,7 +122,7 @@ No failure path may sample the next token after a failed row.
 - No worker parallelism or continuous batching.
 - No SGF producer implementation in this slice; SGF remains downstream of successful transitions.
 - Contiguous backend remains default and differential oracle; paged path remains opt-in.
-- Existing MSI validation of the current single-slot paged path remains a prerequisite before hardware integration.
+- MSI hardware validation of the integrated single-slot paged path remains pending. CI run 50257564272 passed Qwen3-0.6B paged/contiguous prefill parity (`max_abs=0`, `max_rel=0`), paged decode, paged chat reset, the scheduler-backed paged adapter regression and GRUB/QEMU boot.
 
 ## 9. Required tests before implementation can merge
 
