@@ -178,11 +178,80 @@ _start:
     cmp byte [rax+512],0xD1
     jne .fail
 
-    ; Commit publishes exactly one token and closes the transaction.
+    ; Prepare freezes the complete token without publishing committed length.
     mov rdi,[rel pool]
     xor esi,esi
     xor edx,edx
-    call sb_kv_slot_commit
+    call sb_kv_slot_prepare_commit
+    test rax,rax
+    jnz .fail
+    mov rdi,[rel pool]
+    xor esi,esi
+    call sb_kv_slot_length
+    test eax,eax
+    jnz .fail
+    ; A prepared transaction rejects further layer writes.
+    mov rdi,[rel pool]
+    xor esi,esi
+    xor edx,edx
+    xor ecx,ecx
+    lea r8,[rel key_layer0]
+    lea r9,[rel v0]
+    call sb_kv_slot_stage_layer
+    cmp rax,SB_INVALID
+    jne .fail
+    ; Abort is legal after prepare and still leaves the committed prefix empty.
+    mov rdi,[rel pool]
+    xor esi,esi
+    xor edx,edx
+    call sb_kv_slot_abort
+    test rax,rax
+    jnz .fail
+    mov rdi,[rel pool]
+    xor esi,esi
+    call sb_kv_slot_length
+    test eax,eax
+    jnz .fail
+    ; Retry and use the explicit prepare/publish pair.
+    mov rdi,[rel pool]
+    xor esi,esi
+    xor edx,edx
+    call sb_kv_slot_begin
+    test rax,rax
+    jnz .fail
+    mov rdi,[rel pool]
+    xor esi,esi
+    xor edx,edx
+    xor ecx,ecx
+    lea r8,[rel key_layer0]
+    lea r9,[rel v0]
+    call sb_kv_slot_stage_layer
+    test rax,rax
+    jnz .fail
+    mov rdi,[rel pool]
+    xor esi,esi
+    xor edx,edx
+    mov ecx,1
+    lea r8,[rel key_layer1]
+    lea r9,[rel v1]
+    call sb_kv_slot_stage_layer
+    test rax,rax
+    jnz .fail
+    mov rdi,[rel pool]
+    xor esi,esi
+    xor edx,edx
+    call sb_kv_slot_prepare_commit
+    test rax,rax
+    jnz .fail
+    mov rdi,[rel pool]
+    xor esi,esi
+    call sb_kv_slot_length
+    test eax,eax
+    jnz .fail
+    mov rdi,[rel pool]
+    xor esi,esi
+    xor edx,edx
+    call sb_kv_slot_publish_commit
     test rax,rax
     jnz .fail
     mov rdi,[rel pool]

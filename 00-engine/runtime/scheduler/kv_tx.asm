@@ -305,8 +305,10 @@ sb_kv_slot_tx_span:
     mov rax,SB_INVALID
     ret
 
-; Publish the token only if every transformer layer has staged both K and V.
-sb_kv_slot_commit:
+
+; Prepare validates every staged layer and freezes the transaction (state 2).
+; No committed length/version is changed and no allocation occurs.
+sb_kv_slot_prepare_commit:
     test rdi,rdi
     jz .invalid
     cmp esi,[rdi+kv_pool.slot_count]
@@ -329,7 +331,61 @@ sb_kv_slot_commit:
     mov r10,[rbx+kv_pool.slot_lengths]
     cmp [r10+r12*4],r13d
     jne .invalid_saved
+    mov r14d,[rbx+kv_pool.layout+kv_layout.layers]
+    mov eax,r12d
+    imul rax,r14
+    mov r10,[rbx+kv_pool.slot_tx_layers]
+    lea r10,[r10+rax*4]
+    xor ecx,ecx
+.check_layers:
+    cmp ecx,r14d
+    jae .prepared
+    cmp dword [r10+rcx*4],1
+    jne .invalid_saved
+    inc ecx
+    jmp .check_layers
+.prepared:
+    mov r10,[rbx+kv_pool.slot_tx_active]
+    mov dword [r10+r12*4],2
+    xor eax,eax
+    jmp .return
+.invalid_saved:
+    mov rax,SB_INVALID
+.return:
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+.invalid:
+    mov rax,SB_INVALID
+    ret
 
+; Publish a prepared token. After prepare, the slot is fenced against begin,
+; stage, truncate, clone and release. Publication performs no allocation.
+sb_kv_slot_publish_commit:
+    test rdi,rdi
+    jz .invalid
+    cmp esi,[rdi+kv_pool.slot_count]
+    jae .invalid
+    cmp edx,[rdi+kv_pool.max_tokens]
+    jae .invalid
+    push rbx
+    push r12
+    push r13
+    push r14
+    mov rbx,rdi
+    mov r12d,esi
+    mov r13d,edx
+    mov r10,[rbx+kv_pool.slot_tx_active]
+    cmp dword [r10+r12*4],2
+    jne .invalid_saved
+    mov r10,[rbx+kv_pool.slot_tx_pos]
+    cmp [r10+r12*4],r13d
+    jne .invalid_saved
+    mov r10,[rbx+kv_pool.slot_lengths]
+    cmp [r10+r12*4],r13d
+    jne .invalid_saved
     mov r14d,[rbx+kv_pool.layout+kv_layout.layers]
     mov eax,r12d
     imul rax,r14
@@ -344,8 +400,7 @@ sb_kv_slot_commit:
     inc ecx
     jmp .check_layers
 .publish:
-    mov eax,r13d
-    inc eax
+    lea eax,[r13+1]
     mov r10,[rbx+kv_pool.slot_lengths]
     mov [r10+r12*4],eax
     mov r10,[rbx+kv_pool.slot_tx_active]
@@ -373,6 +428,27 @@ sb_kv_slot_commit:
     mov rax,SB_INVALID
     ret
 
+; Compatibility wrapper preserves the original one-call commit ABI.
+sb_kv_slot_commit:
+    push rbx
+    push rbp
+    push r12
+    mov rbx,rdi
+    mov ebp,esi
+    mov r12d,edx
+    call sb_kv_slot_prepare_commit
+    test rax,rax
+    jnz .done
+    mov rdi,rbx
+    mov esi,ebp
+    mov edx,r12d
+    call sb_kv_slot_publish_commit
+.done:
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+
 ; Abort hides all staged bytes by leaving committed length unchanged. The page
 ; reservation remains owned by the slot and can be reused by a later retry.
 sb_kv_slot_abort:
@@ -388,8 +464,12 @@ sb_kv_slot_abort:
     mov r12d,esi
     mov r13d,edx
     mov r10,[rbx+kv_pool.slot_tx_active]
-    cmp dword [r10+r12*4],1
+    mov eax,[r10+r12*4]
+    cmp eax,1
+    je .abort_active
+    cmp eax,2
     jne .invalid_saved
+.abort_active:
     mov r10,[rbx+kv_pool.slot_tx_pos]
     cmp [r10+r12*4],r13d
     jne .invalid_saved
